@@ -284,7 +284,7 @@ describe('AdminFinanzas API mode', () => {
     expect(screen.getAllByText('Cliente Demo').length).toBeGreaterThan(0)
     expect(screen.getAllByText(/16:30/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Compra de agua').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Serie operativa day/i)).toBeInTheDocument()
+    expect(screen.getByText('Ingresos por día')).toBeInTheDocument()
     expect(screen.getByText('Historial de cortes')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'CSV' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /Excel/ }).length).toBeGreaterThan(0)

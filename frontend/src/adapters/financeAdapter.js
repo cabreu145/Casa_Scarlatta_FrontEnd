@@ -51,7 +51,7 @@ function mapHistoricalItem(item = {}) {
   return {
     groupBy: normalizeString(item.group_by ?? item.groupBy, 'day'),
     label: normalizeString(
-      item.label ?? item.period_label ?? item.periodLabel ?? item.date ?? item.week ?? item.month,
+      item.label ?? item.period_label ?? item.periodLabel ?? item.period ?? item.date ?? item.week ?? item.month,
       '—'
     ),
     salesCount: toNumber(item.sales_count ?? item.salesCount, 0),

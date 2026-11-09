@@ -217,9 +217,14 @@ function resolveHistoricalGroupBy(rango) {
   return 'day'
 }
 
-function formatHistoricalItem(item = {}) {
+function formatHistoricalLabel(label, groupBy) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(label ?? ''))) return label ?? '—'
+  return groupBy === 'week' ? `Semana del ${formatDateMx(label)}` : formatDateMx(label)
+}
+
+function formatHistoricalItem(item = {}, groupBy = 'day') {
   return {
-    label: item.label ?? '—',
+    label: formatHistoricalLabel(item.label, groupBy),
     salesCount: Number(item.salesCount ?? 0),
     salesTotalMxn: Number(item.salesTotalMxn ?? 0),
     expensesTotalMxn: Number(item.expensesTotalMxn ?? 0),
@@ -321,6 +326,7 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const [busqueda, setBusqueda] = useState('')
   const [filtroActivo, setFiltroActivo] = useState(null)
   const [txExpandidas, setTxExpandidas] = useState(false)
+  const [historicoExpandido, setHistoricoExpandido] = useState(false)
   const [cutsFecha, setCutsFecha] = useState(null) // null = hoy, 'YYYY-MM-DD' = fecha específica
   const [modalGasto, setModalGasto] = useState(false)
   const [modalCorte, setModalCorte] = useState(false)
@@ -412,7 +418,8 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const recentExpenses = dayExpenses.length > 0 ? dayExpenses : expensesItems.slice(0, 5)
   const cutsItems = (cashClosingsQuery.data?.items ?? []).map(formatCutHistoryItem)
   const cutDetail = cutDetailQuery.data ?? null
-  const historicalItems = (historicalQuery.data?.items ?? []).map(formatHistoricalItem)
+  const historicalGroupBy = historicalQuery.data?.groupBy ?? resolveHistoricalGroupBy(rango)
+  const historicalItems = (historicalQuery.data?.items ?? []).map((item) => formatHistoricalItem(item, historicalGroupBy))
   const hasAnyError = Boolean(
     kpisQuery.error
     || todayClosingQuery.error
@@ -444,6 +451,8 @@ export default function FinanzasApiSection({ inPanel = false }) {
 
   const txVisible = txExpandidas ? txFiltered : txFiltered.slice(0, 5)
   const hayMasTx = txFiltered.length > 5
+  const historicalVisible = historicoExpandido ? historicalItems : historicalItems.slice(0, 5)
+  const hayMasHistorico = historicalItems.length > 5
 
   const cutsFiltered = cutsItems
 
@@ -693,13 +702,13 @@ export default function FinanzasApiSection({ inPanel = false }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
           <div style={panel}>
             <PanelTitle
-              title="Ingresos históricos"
-              sub={`Serie operativa ${historicalQuery.data?.groupBy ?? resolveHistoricalGroupBy(rango)}`}
+              title={historicalGroupBy === 'week' ? 'Ingresos por semana' : 'Ingresos por día'}
+              sub={`La barra más larga es ${historicalGroupBy === 'week' ? 'la semana' : 'el día'} con más ventas del rango`}
               right={historicalItems.length > 0 ? <Badge color="blue"></Badge> : <Badge color="yellow">Sin datos</Badge>}
             />
             {historicalItems.length > 0 ? (
               <div style={{ display: 'grid', gap: 10 }}>
-                {historicalItems.map((item) => {
+                {historicalVisible.map((item) => {
                   const maxSales = Math.max(...historicalItems.map((row) => Number(row.salesTotalMxn ?? 0)), 1)
                   const width = Math.max(8, Math.round((Number(item.salesTotalMxn ?? 0) / maxSales) * 100))
                   return (
@@ -720,6 +729,26 @@ export default function FinanzasApiSection({ inPanel = false }) {
                     </div>
                   )
                 })}
+                {hayMasHistorico && (
+                  <button
+                    onClick={() => setHistoricoExpandido((value) => !value)}
+                    style={{
+                      width: '100%',
+                      marginTop: 2,
+                      padding: '9px 0',
+                      borderRadius: 8,
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      background: 'rgba(255,255,255,0.03)',
+                      color: 'rgba(255,255,255,0.5)',
+                      fontFamily: 'var(--font-body)',
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    {historicoExpandido ? '▲ Ver menos' : `▼ Ver ${historicalItems.length - 5} más`}
+                  </button>
+                )}
               </div>
             ) : (
               <EmptyState>Sin serie histórica para este rango.</EmptyState>
