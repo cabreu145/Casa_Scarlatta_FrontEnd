@@ -17,6 +17,7 @@ import { normalizeDiscipline } from '@/utils/discipline'
 import { getClassDisplayTime, getClassTimeToken } from '@/utils/classSchedule'
 import SeatMapViewer from '@/features/clases/SeatMapViewer'
 import WaitlistModal from '@/components/shared/WaitlistModal'
+import CortesiaCoach from '@/features/cortesias/CortesiaCoach'
 import s from './CoachPanel.module.css'
 
 // â”€â”€ Data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -844,6 +845,9 @@ function ClassModal({ cls, onClose, useApiMode = false }) {
             </span>
           </div>
         ))}
+        {useApiMode && occurrenceId && !pasada && (
+          <CortesiaCoach occurrenceId={occurrenceId} lugaresLibres={avail} />
+        )}
       </div>
       <div className={s2.modalFooter}>
         <span style={{ fontSize:12, color:'var(--muted)' }}>{currentCount} alumnos inscritos</span>

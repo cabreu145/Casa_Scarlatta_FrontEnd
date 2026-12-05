@@ -13,9 +13,9 @@
 }
 
 .introTitle {
-  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: normal;
-  font-weight: 300;
+  font-weight: 400;
   font-size: clamp(32px, 4.5vw, 62px);
   line-height: 1.08;
   color: var(--brand-wine);

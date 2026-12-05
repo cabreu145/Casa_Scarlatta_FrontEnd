@@ -61,7 +61,7 @@
 }
 
 .logoCs {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: italic;
   font-size: 28px;
   color: #E8A4AD;
@@ -93,7 +93,7 @@
 }
 
 .digit {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: italic;
   font-size: clamp(100px, 16vw, 180px);
   color: #7B1E22;

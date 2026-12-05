@@ -77,6 +77,7 @@ export function mapBackendClientToFrontend(item = {}) {
     reservationsCount: Number(item.reservations_count ?? item.reservationsCount ?? 0),
     cancelledReservationsCount: Number(item.cancelled_reservations_count ?? item.cancelledReservationsCount ?? 0),
     createdAt: item.created_at ?? item.createdAt ?? null,
+    createdAtEstimated: Boolean(item.created_at_estimated ?? item.createdAtEstimated),
     daysSinceExpired: item.days_since_expired ?? item.daysSinceExpired ?? null,
     recentCreditMovements: (item.recent_credit_movements ?? item.recentCreditMovements ?? []).map(mapCreditMovement),
     recentReservations: (item.recent_reservations ?? item.recentReservations ?? []).map(mapReservation),

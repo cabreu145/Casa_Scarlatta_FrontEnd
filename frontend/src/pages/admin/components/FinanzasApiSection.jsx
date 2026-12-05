@@ -4,11 +4,8 @@ import * as XLSX from 'xlsx'
 import toast from 'react-hot-toast'
 import DateNavigator from '@/components/ui/DateNavigator'
 import {
-  useCashClosingDetailQuery,
-  useCashClosingsQuery,
   useCreateExpenseMutation,
   useDeleteExpenseMutation,
-  useExecuteCashClosingMutation,
   useExpensesQuery,
   useFinanceCategoriesQuery,
   useFinanceDaySummaryQuery,
@@ -18,11 +15,12 @@ import {
   useTodayCashClosingQuery,
 } from '@/hooks/useApiQueries'
 import { exportFinanceCsv } from '@/services/financeApiService'
-import { getCashClosingDetail } from '@/services/cashClosingsApiService'
 import { getSalesApi } from '@/services/posApiService'
-import { abrirCortesDetalladoPDF, abrirReportePDF } from '@/utils/reportePDF'
+import IngresosPorDia from '@/features/finanzas/IngresosPorDia'
+import { chipsMetodos, filtrarPorMetodo } from '@/features/finanzas/finanzasUtils'
 import { formatBusinessDateTime } from '@/utils/formatters'
 import styles from '@/styles/dashboard.module.css'
+import fin from './FinanzasApiSection.module.css'
 
 const METODO_LABELS = {
   cash: 'Efectivo',
@@ -156,7 +154,7 @@ function KpiCard({ label, valor, sub, icono, color = 'var(--text-primary)', acti
         </div>
         <div className={styles.kpiIcon}>{icono}</div>
       </div>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, color: color || 'var(--text-primary)', lineHeight: 1, marginBottom: 8 }}>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 1.6vw + 12px, 28px)', color: color || 'var(--text-primary)', lineHeight: 1.1, marginBottom: 8, overflowWrap: 'anywhere' }}>
         {valor}
       </div>
       <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{sub}</div>
@@ -190,52 +188,6 @@ function EmptyState({ children }) {
   )
 }
 
-function formatCutHistoryItem(item = {}) {
-  return {
-    id: item.id ?? item.cashClosingId ?? null,
-    date: item.date ?? null,
-    isClosed: Boolean(item.isClosed),
-    salesCount: Number(item.salesCount ?? 0),
-    subtotalMxn: Number(item.subtotalMxn ?? 0),
-    taxMxn: Number(item.taxMxn ?? 0),
-    totalMxn: Number(item.totalMxn ?? 0),
-    cashTotalMxn: Number(item.cashTotalMxn ?? 0),
-    cardTotalMxn: Number(item.cardTotalMxn ?? 0),
-    transferTotalMxn: Number(item.transferTotalMxn ?? 0),
-    otherTotalMxn: Number(item.otherTotalMxn ?? 0),
-    expensesTotalMxn: Number(item.expensesTotalMxn ?? 0),
-    netTotalMxn: Number(item.netTotalMxn ?? 0),
-    notes: item.notes ?? '',
-    createdAt: item.createdAt ?? null,
-  }
-}
-
-function resolveHistoricalGroupBy(rango) {
-  if (rango === 'dia') return 'day'
-  if (rango === 'semana') return 'day'
-  if (rango === 'mes') return 'week'
-  return 'day'
-}
-
-function formatHistoricalLabel(label, groupBy) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(label ?? ''))) return label ?? '—'
-  return groupBy === 'week' ? `Semana del ${formatDateMx(label)}` : formatDateMx(label)
-}
-
-function formatHistoricalItem(item = {}, groupBy = 'day') {
-  return {
-    label: formatHistoricalLabel(item.label, groupBy),
-    salesCount: Number(item.salesCount ?? 0),
-    salesTotalMxn: Number(item.salesTotalMxn ?? 0),
-    expensesTotalMxn: Number(item.expensesTotalMxn ?? 0),
-    netTotalMxn: Number(item.netTotalMxn ?? 0),
-    averageTicketMxn: Number(item.averageTicketMxn ?? 0),
-    cashMxn: Number(item.cashMxn ?? 0),
-    cardMxn: Number(item.cardMxn ?? 0),
-    transferMxn: Number(item.transferMxn ?? 0),
-    otherMxn: Number(item.otherMxn ?? 0),
-  }
-}
 
 function extractProductoFromSale(sale) {
   const raw = sale.raw ?? {}
@@ -294,30 +246,6 @@ function formatTxExport(rows = []) {
   }))
 }
 
-function formatCutExport(rows = []) {
-  return rows.map((row) => ({
-    Fecha: formatDateMx(row.date),
-    Estado: row.isClosed ? 'Cerrado' : 'Abierto',
-    'Hora apertura': row.openedAt ? formatDateTimeMx(row.openedAt) : '—',
-    'Hora cierre': row.closedAt ? formatDateTimeMx(row.closedAt) : '—',
-    'Cerró': row.createdByName || '—',
-    Ventas: row.salesCount,
-    Subtotal: row.subtotalMxn,
-    IVA: row.taxMxn,
-    'Total ingresos': row.totalMxn,
-    'Fondo inicial': row.openingCashMxn,
-    'Efectivo ventas': row.cashTotalMxn,
-    Tarjeta: row.cardTotalMxn,
-    Transferencia: row.transferTotalMxn,
-    Otros: row.otherTotalMxn,
-    Gastos: -Math.abs(row.expensesTotalMxn),
-    'Utilidad del turno': row.netTotalMxn,
-    'Efectivo esperado': row.expectedCashMxn ?? '—',
-    'Efectivo contado': row.countedCashMxn ?? '—',
-    'Diferencia caja': row.cashDifferenceMxn ?? '—',
-  }))
-}
-
 export default function FinanzasApiSection({ inPanel = false }) {
   const [rango, setRango] = useState('dia')
   const [fechaEspecifica, setFechaEspecifica] = useState(null)
@@ -325,12 +253,9 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const [fechaHasta, setFechaHasta] = useState(null)
   const [busqueda, setBusqueda] = useState('')
   const [filtroActivo, setFiltroActivo] = useState(null)
+  const [metodoFiltro, setMetodoFiltro] = useState(null) // G2: null = todos
   const [txExpandidas, setTxExpandidas] = useState(false)
-  const [historicoExpandido, setHistoricoExpandido] = useState(false)
-  const [cutsFecha, setCutsFecha] = useState(null) // null = hoy, 'YYYY-MM-DD' = fecha específica
   const [modalGasto, setModalGasto] = useState(false)
-  const [modalCorte, setModalCorte] = useState(false)
-  const [selectedCutId, setSelectedCutId] = useState(null)
   const [exportMessage, setExportMessage] = useState('')
   const [exportingType, setExportingType] = useState(null)
   const [formGasto, setFormGasto] = useState({
@@ -341,7 +266,6 @@ export default function FinanzasApiSection({ inPanel = false }) {
     paymentMethod: 'cash',
     notes: '',
   })
-  const [formCorte, setFormCorte] = useState({ notes: '' })
 
   const dashboardRange = useMemo(
     () => buildRange(rango, fechaEspecifica, fechaDesde, fechaHasta),
@@ -365,21 +289,14 @@ export default function FinanzasApiSection({ inPanel = false }) {
     limit: 10,
     enabled: true,
   })
-  const historicalQuery = useFinanceHistoricalQuery({
+  // G1: la gráfica siempre usa la serie por día, aunque el rango sea de un mes.
+  const dailyHistoricalQuery = useFinanceHistoricalQuery({
     from: dashboardRange.from,
     to: dashboardRange.to,
-    groupBy: resolveHistoricalGroupBy(rango),
+    groupBy: 'day',
     enabled: true,
   })
   const todayClosingQuery = useTodayCashClosingQuery({ enabled: true })
-  const cutsQueryDate = cutsFecha ?? formatMeridaDate(new Date())
-  const cashClosingsQuery = useCashClosingsQuery({
-    page: 1,
-    pageSize: 50,
-    from: cutsQueryDate,
-    to: cutsQueryDate,
-    enabled: true,
-  })
   const expensesQuery = useExpensesQuery({
     page: 1,
     pageSize: 20,
@@ -388,12 +305,9 @@ export default function FinanzasApiSection({ inPanel = false }) {
     status: 'active',
     enabled: true,
   })
-  const executeCashClosingMutation = useExecuteCashClosingMutation()
   const createExpenseMutation = useCreateExpenseMutation()
   const deleteExpenseMutation = useDeleteExpenseMutation()
-  const cutDetailQuery = useCashClosingDetailQuery(selectedCutId, {
-    enabled: Boolean(selectedCutId),
-  })
+
 
   const kpis = kpisQuery.data ?? DEFAULT_KPIS
   const todayClosing = todayClosingQuery.data ?? {
@@ -416,17 +330,12 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const expensesItems = expensesQuery.data?.items ?? []
   const dayExpenses = daySummary.recentExpenses ?? []
   const recentExpenses = dayExpenses.length > 0 ? dayExpenses : expensesItems.slice(0, 5)
-  const cutsItems = (cashClosingsQuery.data?.items ?? []).map(formatCutHistoryItem)
-  const cutDetail = cutDetailQuery.data ?? null
-  const historicalGroupBy = historicalQuery.data?.groupBy ?? resolveHistoricalGroupBy(rango)
-  const historicalItems = (historicalQuery.data?.items ?? []).map((item) => formatHistoricalItem(item, historicalGroupBy))
   const hasAnyError = Boolean(
     kpisQuery.error
     || todayClosingQuery.error
-    || cashClosingsQuery.error
     || expensesQuery.error
     || recentSalesQuery.error
-    || historicalQuery.error
+    || dailyHistoricalQuery.error
   )
 
   const txRows = useMemo(
@@ -434,7 +343,7 @@ export default function FinanzasApiSection({ inPanel = false }) {
     [recentSales, expensesItems, recentExpenses]
   )
 
-  const txFiltered = useMemo(() => {
+  const txSinMetodo = useMemo(() => {
     let rows = [...txRows]
     if (filtroActivo === 'ingresos') rows = rows.filter((row) => row.monto > 0)
     if (filtroActivo === 'gastos') rows = rows.filter((row) => row.monto < 0)
@@ -449,12 +358,15 @@ export default function FinanzasApiSection({ inPanel = false }) {
     return rows
   }, [txRows, filtroActivo, busqueda])
 
+  // G2: chips por método presentes en lo ya filtrado (ingresos/gastos + buscador), con su conteo.
+  const metodoChips = useMemo(() => chipsMetodos(txSinMetodo), [txSinMetodo])
+  const metodoActivo = metodoChips.some((chip) => chip.id === metodoFiltro) ? metodoFiltro : null
+  const txFiltered = useMemo(() => filtrarPorMetodo(txSinMetodo, metodoActivo), [txSinMetodo, metodoActivo])
+  const totalMetodo = txFiltered.reduce((acc, row) => acc + Number(row.monto ?? 0), 0)
+  const hayFiltroTx = Boolean(filtroActivo || metodoActivo || busqueda.trim())
+
   const txVisible = txExpandidas ? txFiltered : txFiltered.slice(0, 5)
   const hayMasTx = txFiltered.length > 5
-  const historicalVisible = historicoExpandido ? historicalItems : historicalItems.slice(0, 5)
-  const hayMasHistorico = historicalItems.length > 5
-
-  const cutsFiltered = cutsItems
 
   const alertas = useMemo(() => {
     const lista = []
@@ -534,39 +446,28 @@ export default function FinanzasApiSection({ inPanel = false }) {
     }
   }
 
+  const handleExportTransactionsCsv = () => {
+    const rows = formatTxExport(txFiltered)
+    if (!rows.length) { toast('Sin transacciones para exportar con estos filtros.', { icon: '📋' }); return }
+    const headers = Object.keys(rows[0])
+    const escape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const csv = [headers.join(','), ...rows.map((row) => headers.map((h) => escape(row[h])).join(','))].join('\n')
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `transacciones_${metodoActivo ?? 'todas'}_${dashboardRange.from}_${dashboardRange.to}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success(`CSV descargado (${rows.length} transacciones)`)
+  }
+
   const handleExportTransactionsExcel = () => {
     exportarExcelLocal(
       formatTxExport(txFiltered),
       `finanzas_${dashboardRange.from}_${dashboardRange.to}.xlsx`,
       'Finanzas'
     )
-  }
-
-  const cutsDateLabel = cutsFecha
-    ? new Date(`${cutsFecha}T12:00:00`).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })
-    : 'Hoy'
-
-  const handleExportCutsExcel = () => {
-    const fecha = cutsFecha ?? formatMeridaDate(new Date())
-    exportarExcelLocal(
-      formatCutExport(cutsFiltered),
-      `cortes_${fecha}.xlsx`,
-      'Cortes'
-    )
-  }
-
-  const handleExportCutsPdf = async () => {
-    if (!cutsFiltered.length) { toast('Sin cortes para exportar.', { icon: '📋' }); return }
-    try {
-      const details = await Promise.all(cutsFiltered.map((c) => getCashClosingDetail(c.id)))
-      abrirCortesDetalladoPDF({
-        titulo: `Cortes de caja — ${cutsDateLabel}`,
-        cortes: details,
-        siteInfo: {},
-      })
-    } catch {
-      toast.error('No se pudo obtener el detalle de los cortes')
-    }
   }
 
   const handleCreateExpense = async () => {
@@ -595,24 +496,6 @@ export default function FinanzasApiSection({ inPanel = false }) {
       toast.success('Gasto eliminado')
     } catch (error) {
       toast.error(error?.message || 'No se pudo eliminar el gasto')
-    }
-  }
-
-  const handleExecuteCashClosing = async () => {
-    try {
-      await executeCashClosingMutation.mutateAsync({
-        date: todayClosing.date ?? formatMeridaDate(new Date()),
-        notes: formCorte.notes,
-      })
-      toast.success('Corte realizado')
-      setModalCorte(false)
-      setFormCorte({ notes: '' })
-    } catch (error) {
-      if (error?.code === 'CASH_CLOSING_ALREADY_EXISTS') {
-        toast.error('Ya existe un corte para esta fecha.')
-      } else {
-        toast.error(error?.message || 'No se pudo ejecutar el corte')
-      }
     }
   }
 
@@ -699,59 +582,21 @@ export default function FinanzasApiSection({ inPanel = false }) {
           />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <div style={panel}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 12, marginBottom: 16 }}>
+          <div style={{ ...panel, minWidth: 0 }}>
             <PanelTitle
-              title={historicalGroupBy === 'week' ? 'Ingresos por semana' : 'Ingresos por día'}
-              sub={`La barra más larga es ${historicalGroupBy === 'week' ? 'la semana' : 'el día'} con más ventas del rango`}
-              right={historicalItems.length > 0 ? <Badge color="blue"></Badge> : <Badge color="yellow">Sin datos</Badge>}
+              title="Dinero que entró por día"
+              sub="Toca una columna para ver el detalle del día."
             />
-            {historicalItems.length > 0 ? (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {historicalVisible.map((item) => {
-                  const maxSales = Math.max(...historicalItems.map((row) => Number(row.salesTotalMxn ?? 0)), 1)
-                  const width = Math.max(8, Math.round((Number(item.salesTotalMxn ?? 0) / maxSales) * 100))
-                  return (
-                    <div key={item.label} style={{ display: 'grid', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontFamily: 'var(--font-body)', fontSize: 12 }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
-                        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{formatMoneyMx(item.salesTotalMxn)}</span>
-                      </div>
-                      <div style={{ height: 8, background: 'var(--neutral-border)', borderRadius: 999, overflow: 'hidden' }}>
-                        <div style={{ width: `${width}%`, height: '100%', background: '#7B1E22', borderRadius: 999 }} />
-                      </div>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
-                        <span>{item.salesCount} ventas</span>
-                        <span>{formatMoneyMx(item.expensesTotalMxn)} gastos</span>
-                        <span>Neto {formatMoneyMx(item.netTotalMxn)}</span>
-                        <span>Ticket {formatMoneyMx(item.averageTicketMxn)}</span>
-                      </div>
-                    </div>
-                  )
-                })}
-                {hayMasHistorico && (
-                  <button
-                    onClick={() => setHistoricoExpandido((value) => !value)}
-                    style={{
-                      width: '100%',
-                      marginTop: 2,
-                      padding: '9px 0',
-                      borderRadius: 8,
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      background: 'rgba(255,255,255,0.03)',
-                      color: 'rgba(255,255,255,0.5)',
-                      fontFamily: 'var(--font-body)',
-                      fontSize: 13,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                  >
-                    {historicoExpandido ? '▲ Ver menos' : `▼ Ver ${historicalItems.length - 5} más`}
-                  </button>
-                )}
-              </div>
+            {dailyHistoricalQuery.isError ? (
+              <EmptyState>No se pudo cargar la serie por día. Recarga la página para intentarlo de nuevo.</EmptyState>
             ) : (
-              <EmptyState>Sin serie histórica para este rango.</EmptyState>
+              <IngresosPorDia
+                items={dailyHistoricalQuery.data?.items ?? []}
+                from={dashboardRange.from}
+                to={dashboardRange.to}
+                isLoading={dailyHistoricalQuery.isLoading}
+              />
             )}
           </div>
 
@@ -787,37 +632,6 @@ export default function FinanzasApiSection({ inPanel = false }) {
               })}
             </div>
           </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
-          {categories.expenseCategories.length > 0 ? categories.expenseCategories.map((item) => (
-            <div key={`expense-${item.category}`} style={{ ...panel, marginBottom: 0, padding: '14px 18px' }}>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>🧾 {item.category}</div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, color: 'var(--text-primary)' }}>
-                {formatMoneyMx(item.totalMxn)}
-              </div>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                {item.count} gasto{item.count !== 1 ? 's' : ''}
-              </div>
-            </div>
-          )) : (
-            <div style={{ ...panel, marginBottom: 0 }}>
-              <PanelTitle title="Categorías de gastos" sub="Sin datos para este rango." />
-              <EmptyState>Sin categorías de gastos.</EmptyState>
-            </div>
-          )}
-
-          {categories.productCategories.length > 0 && categories.productCategories.map((item) => (
-            <div key={`product-${item.category}`} style={{ ...panel, marginBottom: 0, padding: '14px 18px' }}>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>🛍️ {item.category}</div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, color: 'var(--text-primary)' }}>
-                {formatMoneyMx(item.totalMxn)}
-              </div>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                {item.itemsSold} vendido{item.itemsSold !== 1 ? 's' : ''}
-              </div>
-            </div>
-          ))}
         </div>
 
         <div style={panel}>
@@ -860,7 +674,7 @@ export default function FinanzasApiSection({ inPanel = false }) {
               />
               <button
                 className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
-                onClick={() => handleExportFinanceCsv('summary')}
+                onClick={() => (hayFiltroTx ? handleExportTransactionsCsv() : handleExportFinanceCsv('summary'))}
                 disabled={exportingType === 'summary'}
               >
                 {exportingType === 'summary' ? 'Descargando...' : 'CSV'}
@@ -873,6 +687,43 @@ export default function FinanzasApiSection({ inPanel = false }) {
               </button>
             </div>
           </div>
+
+          {metodoChips.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <div role="group" aria-label="Filtrar por método de pago" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {[{ id: null, label: 'Todos', count: txSinMetodo.length }, ...metodoChips].map((chip) => {
+                  const activo = metodoActivo === chip.id
+                  return (
+                    <button
+                      key={chip.id ?? 'todos'}
+                      type="button"
+                      aria-pressed={activo}
+                      onClick={() => { setMetodoFiltro(chip.id); setTxExpandidas(false) }}
+                      style={{
+                        minHeight: 44,
+                        padding: '0 14px',
+                        borderRadius: 999,
+                        border: `1px solid ${activo ? '#7B1E22' : 'var(--neutral-border)'}`,
+                        background: activo ? 'rgba(123,30,34,0.25)' : 'transparent',
+                        color: activo ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        fontFamily: 'var(--font-body)',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {chip.label} <span style={{ opacity: 0.7, fontWeight: 500 }}>({chip.count})</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {metodoActivo && (
+                <div style={{ marginTop: 8, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Total en {metodoChips.find((chip) => chip.id === metodoActivo)?.label}: <strong style={{ color: 'var(--text-primary)' }}>{formatMoneyMx(totalMetodo)}</strong>
+                </div>
+              )}
+            </div>
+          )}
 
           {exportMessage && (
             <div style={{ marginBottom: 12, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -1032,222 +883,8 @@ export default function FinanzasApiSection({ inPanel = false }) {
           )}
         </div>
 
-        <div style={panel}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, color: 'var(--text-primary)' }}>
-              Corte de caja — {formatDateMx(todayClosing.date)}
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                onClick={() => setModalCorte(true)}
-                disabled={todayClosing.isClosed || executeCashClosingMutation.isPending}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 8,
-                  border: 'none',
-                  cursor: todayClosing.isClosed || executeCashClosingMutation.isPending ? 'not-allowed' : 'pointer',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: 13,
-                  background: todayClosing.isClosed ? '#2C1A1E' : '#7B1E22',
-                  color: todayClosing.isClosed ? '#A69A93' : '#fff',
-                  opacity: todayClosing.isClosed ? 0.7 : 1,
-                }}
-              >
-                {todayClosing.isClosed ? 'El corte de hoy ya fue realizado.' : 'Realizar corte'}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, marginBottom: 16 }}>
-            {[
-              { label: '💵 Efectivo', val: todayClosing.cashTotalMxn, color: 'var(--text-primary)' },
-              { label: '💳 Tarjeta', val: todayClosing.cardTotalMxn, color: 'var(--text-primary)' },
-              { label: '📱 Transferencia', val: todayClosing.transferTotalMxn, color: 'var(--text-primary)' },
-              { label: '🧾 Otros', val: todayClosing.otherTotalMxn, color: 'var(--text-primary)' },
-              { label: '📊 Total ingresos', val: todayClosing.totalMxn, color: '#22c55e', border: '#22c55e44' },
-              { label: '📉 Gastos del día', val: todayClosing.expensesTotalMxn, color: '#ef4444', border: '#ef444444', neg: true },
-              { label: '💰 Utilidad del turno', val: todayClosing.netTotalMxn, color: '#E8A4AD', border: '#7B1E22', bold: true },
-            ].map(({ label, val, color, border, bold, neg }) => (
-              <div
-                key={label}
-                style={{
-                  background: '#2C1A1E',
-                  borderRadius: 8,
-                  padding: '12px 14px',
-                  border: `1px solid ${border ?? '#3C2A2E'}`,
-                }}
-              >
-                <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>{label}</div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, color, fontWeight: bold ? 600 : 400 }}>
-                  {(neg && Number(val ?? 0) > 0) ? '−' : ''}{formatMoneyMx(Math.abs(val ?? 0))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                Historial de cortes
-              </div>
-              <button
-                onClick={() => setCutsFecha(null)}
-                style={{
-                  padding: '4px 12px', borderRadius: 6, border: 'none', cursor: 'pointer',
-                  fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600,
-                  background: cutsFecha === null ? '#7B1E22' : '#1E1014',
-                  color: cutsFecha === null ? '#fff' : '#A69A93',
-                }}
-              >
-                Hoy
-              </button>
-              <input
-                type="date"
-                value={cutsFecha ?? ''}
-                onChange={(e) => setCutsFecha(e.target.value || null)}
-                style={{
-                  padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.1)',
-                  background: '#1E1014', color: cutsFecha ? '#fff' : '#A69A93',
-                  fontFamily: 'var(--font-body)', fontSize: 11, cursor: 'pointer',
-                }}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                onClick={handleExportCutsExcel}
-                style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #22c55e44', background: '#1a472a', color: '#22c55e', fontFamily: 'var(--font-body)', fontSize: 11, cursor: 'pointer', fontWeight: 600 }}
-              >
-                📊 Excel
-              </button>
-              <button
-                onClick={handleExportCutsPdf}
-                style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid #ef444444', background: '#2d1b1b', color: '#ef4444', fontFamily: 'var(--font-body)', fontSize: 11, cursor: 'pointer', fontWeight: 600 }}
-              >
-                📋 PDF
-              </button>
-            </div>
-          </div>
-
-          {cutsFiltered.length === 0 ? (
-            <EmptyState>Sin cortes en este período</EmptyState>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {cutsFiltered.map((cut) => (
-                <div
-                  key={cut.id}
-                  style={{
-                    borderRadius: 10,
-                    border: '1px solid rgba(255,255,255,0.07)',
-                    background: '#1E1014',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 16px',
-                    background: 'rgba(255,255,255,0.03)',
-                    borderBottom: '1px solid rgba(255,255,255,0.06)',
-                  }}>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: '#F5EDE8' }}>
-                        {formatDateMx(cut.date)} — Corte
-                      </span>
-                      <span style={{ fontSize: 11, color: '#A69A93' }}>{cut.salesCount} ventas</span>
-                    </div>
-                    <span className={`${styles.badge} ${cut.isClosed ? styles.badgeCompletada : styles.badgeConfirmada}`} style={{ fontSize: 11 }}>
-                      {cut.isClosed ? 'Cerrado' : 'Abierto'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0 }}>
-                    <div style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#6B5A55', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        Ingresos del turno
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {[
-                          { label: 'Total ingresos', val: cut.totalMxn, color: '#22c55e', bold: true },
-                          { label: 'Efectivo', val: cut.cashTotalMxn, color: '#A3E635' },
-                          { label: 'Tarjeta', val: cut.cardTotalMxn, color: '#60A5FA' },
-                          { label: 'Transferencia', val: cut.transferTotalMxn, color: '#A78BFA' },
-                          { label: 'Otros', val: cut.otherTotalMxn, color: '#F97316' },
-                        ].map(({ label, val, color, bold }) => (
-                          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{label}</span>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: bold ? 15 : 13, fontWeight: bold ? 700 : 500, color }}>
-                              {formatMoneyMx(val)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '12px 16px', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#6B5A55', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        Gastos y resultado
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {[
-                          { label: 'Gastos', val: cut.expensesTotalMxn, color: '#ef4444' },
-                          { label: 'Neto', val: cut.netTotalMxn, color: cut.netTotalMxn >= 0 ? '#22c55e' : '#ef4444', bold: true },
-                        ].map(({ label, val, color, bold }) => (
-                          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{label}</span>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: bold ? 15 : 13, fontWeight: bold ? 700 : 500, color }}>
-                              {formatMoneyMx(val)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '12px 16px' }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#6B5A55', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        Caja fiscal
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {[
-                          { label: 'Subtotal', val: cut.subtotalMxn, color: '#A69A93' },
-                          { label: 'IVA', val: cut.taxMxn, color: '#60A5FA' },
-                          { label: 'Total cierre', val: cut.totalMxn, color: '#E8A4AD', bold: true },
-                        ].map(({ label, val, color, bold }) => (
-                          <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{label}</span>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: bold ? 15 : 13, fontWeight: bold ? 700 : 500, color }}>
-                              {formatMoneyMx(val)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCutId(cut.id)}
-                        style={{
-                          marginTop: 10,
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: 6,
-                          border: '1px solid rgba(232,164,173,0.22)',
-                          background: 'rgba(123,30,34,0.12)',
-                          color: '#E8A4AD',
-                          cursor: 'pointer',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                        }}
-                      >
-                        Ver detalle
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div style={panel}>
+        <div className={fin.filaResumen}>
+        <div style={{ ...panel, marginBottom: 0, minWidth: 0 }}>
           <PanelTitle title="Resumen del día" sub="Ventas y gastos recientes." />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 16 }}>
             {[
@@ -1264,7 +901,7 @@ export default function FinanzasApiSection({ inPanel = false }) {
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12 }}>
             <div>
               <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
                 Ventas recientes
@@ -1328,6 +965,70 @@ export default function FinanzasApiSection({ inPanel = false }) {
               </div>
             </div>
           </div>
+        </div>
+
+        <div style={{ ...panel, marginBottom: 0, minWidth: 0 }}>
+          <PanelTitle
+            title="¿En qué se gastó y qué se vendió?"
+            sub={`Por categoría — ${getRangeLabel(rango, fechaEspecifica, fechaDesde, fechaHasta)}`}
+          />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 16 }}>
+            {[
+              {
+                titulo: 'Gastos por categoría',
+                icono: '🧾',
+                color: '#ef4444',
+                vacio: 'Sin gastos en este periodo.',
+                filas: categories.expenseCategories.map((item) => ({
+                  clave: `expense-${item.category}`,
+                  nombre: item.category,
+                  detalle: `${item.count} gasto${item.count !== 1 ? 's' : ''}`,
+                  monto: Number(item.totalMxn ?? 0),
+                })),
+              },
+              {
+                titulo: 'Ventas por categoría',
+                icono: '🛍️',
+                color: '#22c55e',
+                vacio: 'Sin ventas de productos en este periodo.',
+                filas: categories.productCategories.map((item) => ({
+                  clave: `product-${item.category}`,
+                  nombre: item.category,
+                  detalle: `${item.itemsSold} vendido${item.itemsSold !== 1 ? 's' : ''}`,
+                  monto: Number(item.totalMxn ?? 0),
+                })),
+              },
+            ].map((grupo) => {
+              const maximo = Math.max(1, ...grupo.filas.map((fila) => fila.monto))
+              return (
+                <div key={grupo.titulo} style={{ minWidth: 0 }}>
+                  <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
+                    {grupo.icono} {grupo.titulo}
+                  </div>
+                  {grupo.filas.length === 0 ? (
+                    <EmptyState>{grupo.vacio}</EmptyState>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {grupo.filas.map((fila) => (
+                        <div key={fila.clave}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                            <span style={{ minWidth: 0, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+                              {fila.nombre} <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>· {fila.detalle}</span>
+                            </span>
+                            <span style={{ fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{formatMoneyMx(fila.monto)}</span>
+                          </div>
+                          <div style={{ height: 6, background: 'var(--neutral-border)', borderRadius: 3 }}>
+                            <div style={{ height: '100%', width: `${Math.round((fila.monto / maximo) * 100)}%`, background: grupo.color, opacity: 0.75, borderRadius: 3 }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -1430,289 +1131,6 @@ export default function FinanzasApiSection({ inPanel = false }) {
         document.body
       )}
 
-      {modalCorte && createPortal(
-        <div
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          onClick={() => setModalCorte(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Corte de caja"
-            style={{ background: '#1E1014', borderRadius: 16, padding: 32, width: '90%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', border: '1px solid #3C2A2E' }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 22, margin: '0 0 4px', color: '#F5EDE8' }}>
-              Corte de caja
-            </h2>
-            <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: '#A69A93', margin: '0 0 20px' }}>
-              Hoy · {formatDateMx(todayClosing.date)}
-            </p>
-
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 14, color: '#F5EDE8', marginBottom: 4, fontWeight: 500 }}>
-                Notas del corte
-              </label>
-              <textarea
-                rows={3}
-                value={formCorte.notes}
-                onChange={(event) => setFormCorte({ notes: event.target.value })}
-                style={{ width: '100%', padding: '10px 12px', background: '#2C1A1E', border: '1px solid #3C2A2E', borderRadius: 8, color: 'white', fontFamily: 'var(--font-body)', fontSize: 14, boxSizing: 'border-box', resize: 'vertical' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 24 }}>
-              <button
-                onClick={handleExecuteCashClosing}
-                disabled={executeCashClosingMutation.isPending}
-                style={{ padding: 14, borderRadius: 8, border: 'none', background: '#7B1E22', color: '#fff', fontFamily: 'var(--font-body)', fontSize: 15, cursor: 'pointer' }}
-              >
-                {executeCashClosingMutation.isPending ? 'Procesando...' : 'Confirmar corte'}
-              </button>
-              <button
-                onClick={() => setModalCorte(false)}
-                style={{ padding: 10, borderRadius: 8, border: '1px solid #3C2A2E', background: 'transparent', color: '#A69A93', fontFamily: 'var(--font-body)', fontSize: 14, cursor: 'pointer' }}
-              >
-                Cancelar
-              </button>
-              {todayClosing.isClosed && (
-                <div style={{ marginTop: 8, fontFamily: 'var(--font-body)', fontSize: 12, color: '#F59E0B' }}>
-                  El corte de hoy ya fue realizado.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {selectedCutId && createPortal(
-        <div
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          onClick={() => setSelectedCutId(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Detalle de corte"
-            style={{ background: '#1E1014', borderRadius: 16, padding: 28, width: '92%', maxWidth: 820, maxHeight: '90vh', overflowY: 'auto', border: '1px solid #3C2A2E' }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20 }}>
-              <div>
-                <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 22, margin: '0 0 4px', color: '#F5EDE8' }}>
-                  Detalle de corte
-                </h2>
-                <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: '#A69A93', margin: 0 }}>
-                  {cutDetail?.date ? formatDateMx(cutDetail.date) : '—'}
-                  {cutDetail?.shiftLabel ? ` · ${cutDetail.shiftLabel}` : ''}
-                </p>
-              </div>
-              {cutDetail && (() => {
-                const diff = cutDetail.cashDifferenceMxn
-                const counted = cutDetail.countedCashMxn
-                if (counted === null) return (
-                  <div style={{ background: '#3B2B00', border: '1px solid #F59E0B44', borderRadius: 8, padding: '8px 14px', textAlign: 'center' }}>
-                    <div style={{ fontSize: 16 }}>⚠️</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#F59E0B', fontWeight: 600 }}>Sin contar</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93' }}>Falta efectivo</div>
-                  </div>
-                )
-                if (diff === 0 || diff === null) return (
-                  <div style={{ background: '#0F3320', border: '1px solid #22c55e44', borderRadius: 8, padding: '8px 14px', textAlign: 'center' }}>
-                    <div style={{ fontSize: 16 }}>✅</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#22c55e', fontWeight: 600 }}>Cuadrado</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93' }}>Sin diferencias</div>
-                  </div>
-                )
-                if (diff > 0) return (
-                  <div style={{ background: '#0F3320', border: '1px solid #22c55e44', borderRadius: 8, padding: '8px 14px', textAlign: 'center' }}>
-                    <div style={{ fontSize: 16 }}>🟢</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#22c55e', fontWeight: 600 }}>Sobrante {formatMoneyMx(diff)}</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93' }}>Todo conciliado</div>
-                  </div>
-                )
-                return (
-                  <div style={{ background: '#3B0F0F', border: '1px solid #ef444444', borderRadius: 8, padding: '8px 14px', textAlign: 'center' }}>
-                    <div style={{ fontSize: 16 }}>🔴</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#ef4444', fontWeight: 600 }}>Diferencia {formatMoneyMx(Math.abs(diff))}</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93' }}>Revisar ventas</div>
-                  </div>
-                )
-              })()}
-            </div>
-
-            {cutDetail ? (
-              <>
-                {/* Apertura / Cierre */}
-                <div style={{ display: 'grid', gridTemplateColumns: cutDetail.closedAt ? '1fr 1fr' : '1fr', gap: 12, marginBottom: 20 }}>
-                  <div style={{ background: '#2C1A1E', borderRadius: 10, padding: '14px 16px', border: '1px solid #3C2A2E' }}>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Apertura</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>Fondo inicial</span>
-                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: '#F5EDE8' }}>{formatMoneyMx(cutDetail.openingCashMxn)}</span>
-                      </div>
-                      {cutDetail.openedAt && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>Hora apertura</span>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: '#F5EDE8' }}>{formatDateTimeMx(cutDetail.openedAt)}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {cutDetail.closedAt && (
-                    <div style={{ background: '#2C1A1E', borderRadius: 10, padding: '14px 16px', border: '1px solid #3C2A2E' }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Cierre</div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>Hora cierre</span>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: '#F5EDE8' }}>{formatDateTimeMx(cutDetail.closedAt)}</span>
-                        </div>
-                        {cutDetail.createdByName && (
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>Cerró</span>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: '#F5EDE8' }}>{cutDetail.createdByName}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Resumen financiero */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-                  {/* Ingresos reales */}
-                  <div style={{ background: '#2C1A1E', borderRadius: 10, padding: '14px 16px', border: '1px solid #3C2A2E' }}>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Desglose de ingresos</div>
-                    {[
-                      { label: 'Total ventas', val: cutDetail.totalMxn, color: '#F5EDE8', bold: true },
-                      { label: '──────────────', val: '', color: '#3C2A2E', bold: false },
-                      { label: 'Dinero físico (efectivo)', val: cutDetail.cashTotalMxn, color: '#60A5FA' },
-                      { label: 'Dinero bancario (tarjeta)', val: cutDetail.cardTotalMxn, color: '#60A5FA' },
-                      { label: 'Transferencia', val: cutDetail.transferTotalMxn, color: '#60A5FA' },
-                      { label: 'Otros', val: cutDetail.otherTotalMxn, color: '#60A5FA' },
-                      { label: '──────────────', val: '', color: '#3C2A2E', bold: false },
-                      { label: 'Gastos', val: -cutDetail.expensesTotalMxn, color: '#ef4444' },
-                      { label: 'Utilidad del turno', val: cutDetail.netTotalMxn, color: '#22c55e', bold: true },
-                    ].map((row, i) => row.label.startsWith('──') ? (
-                      <div key={i} style={{ borderTop: '1px solid #3C2A2E', margin: '6px 0' }} />
-                    ) : (
-                      <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{row.label}</span>
-                        <span style={{ fontFamily: 'var(--font-body)', fontSize: row.bold ? 14 : 13, fontWeight: row.bold ? 700 : 500, color: row.color }}>{row.val !== '' ? formatMoneyMx(row.val) : ''}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Dinero por entregar */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ background: '#2C1A1E', borderRadius: 10, padding: '14px 16px', border: '1px solid #3C2A2E', flex: 1 }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Dinero por entregar ⭐</div>
-                      {[
-                        { label: 'Efectivo a entregar', val: cutDetail.cashTotalMxn, color: '#F5EDE8' },
-                        { label: 'Tarjetas / Transferencia', val: (cutDetail.cardTotalMxn ?? 0) + (cutDetail.transferTotalMxn ?? 0) + (cutDetail.otherTotalMxn ?? 0), color: '#F5EDE8' },
-                        { label: 'Total corte', val: cutDetail.totalMxn, color: '#E8A4AD', bold: true },
-                      ].map((row) => (
-                        <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{row.label}</span>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: row.bold ? 15 : 13, fontWeight: row.bold ? 700 : 500, color: row.color }}>{formatMoneyMx(row.val)}</span>
-                        </div>
-                      ))}
-                    </div>
-                    {cutDetail.countedCashMxn !== null && (
-                      <div style={{ background: '#2C1A1E', borderRadius: 10, padding: '14px 16px', border: '1px solid #3C2A2E' }}>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: '#A69A93', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Conteo de caja</div>
-                        {[
-                          { label: 'Efectivo esperado', val: cutDetail.expectedCashMxn, color: '#F5EDE8' },
-                          { label: 'Efectivo contado', val: cutDetail.countedCashMxn, color: '#F5EDE8' },
-                          { label: 'Diferencia', val: cutDetail.cashDifferenceMxn, color: (cutDetail.cashDifferenceMxn ?? 0) >= 0 ? '#22c55e' : '#ef4444', bold: true },
-                        ].map((row) => (
-                          <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#A69A93' }}>{row.label}</span>
-                            <span style={{ fontFamily: 'var(--font-body)', fontSize: row.bold ? 14 : 13, fontWeight: row.bold ? 700 : 500, color: row.color }}>{formatMoneyMx(row.val)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Ventas incluidas */}
-                <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, color: '#F5EDE8', marginBottom: 10 }}>
-                  Ventas incluidas ({cutDetail.salesCount})
-                </div>
-                {cutDetail.sales?.length > 0 ? (
-                  <div style={{ overflowX: 'auto', marginBottom: 20 }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                      <thead>
-                        <tr>
-                          {['Folio','Cliente','Método','Subtotal','IVA','Total','Fecha'].map((h) => (
-                            <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#A69A93', borderBottom: '1px solid #3C2A2E', whiteSpace: 'nowrap' }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cutDetail.sales.map((sale) => (
-                          <tr key={sale.saleId ?? sale.id}>
-                            {[sale.folio, sale.customerName || sale.customerEmail || 'Venta mostrador', paymentMethodLabel(sale.paymentMethod), formatMoneyMx(sale.subtotalMxn), formatMoneyMx(sale.taxMxn), formatMoneyMx(sale.totalMxn), formatDateTimeMx(sale.createdAt)].map((val, i) => (
-                              <td key={i} style={{ padding: '10px 12px', color: 'rgba(255,255,255,0.85)', borderBottom: '1px solid rgba(255,255,255,0.04)', whiteSpace: 'nowrap' }}>{val}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <EmptyState>Este corte no contiene ventas incluidas.</EmptyState>
-                )}
-
-                {/* Gastos incluidos */}
-                {cutDetail.expenses?.length > 0 && (
-                  <>
-                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, color: '#F5EDE8', marginBottom: 10 }}>
-                      Gastos del turno ({cutDetail.expenses.length})
-                    </div>
-                    <div style={{ overflowX: 'auto', marginBottom: 20 }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                        <thead>
-                          <tr>
-                            {['Categoría','Descripción','Método','Monto','Fecha'].map((h) => (
-                              <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#A69A93', borderBottom: '1px solid #3C2A2E', whiteSpace: 'nowrap' }}>{h}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {cutDetail.expenses.map((exp) => (
-                            <tr key={exp.id}>
-                              {[exp.category || '—', exp.description || '—', paymentMethodLabel(exp.paymentMethod), formatMoneyMx(exp.amountMxn), formatDateTimeMx(exp.createdAt)].map((val, i) => (
-                                <td key={i} style={{ padding: '10px 12px', color: 'rgba(255,255,255,0.85)', borderBottom: '1px solid rgba(255,255,255,0.04)', whiteSpace: 'nowrap' }}>{val}</td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </>
-            ) : (
-              <EmptyState>Cargando detalle...</EmptyState>
-            )}
-
-            <div style={{ marginTop: 16 }}>
-              <button
-                onClick={() => setSelectedCutId(null)}
-                style={{ padding: '10px 16px', borderRadius: 8, border: '1px solid #3C2A2E', background: 'transparent', color: '#A69A93', fontFamily: 'var(--font-body)', fontSize: 14, cursor: 'pointer' }}
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
     </>
   )
 }

@@ -170,7 +170,7 @@ describe('GastosSection', () => {
 
     await user.click(within(activeRow).getByRole('button', { name: /Ver/i }))
     const detailDialog = screen.getByRole('dialog', { name: /Detalle de gasto/i })
-    expect(within(detailDialog).getByText('insumos')).toBeInTheDocument()
+    expect(within(detailDialog).getByText('Insumos')).toBeInTheDocument()
     expect(within(detailDialog).getByText('Compra de agua y limpieza')).toBeInTheDocument()
   })
 })

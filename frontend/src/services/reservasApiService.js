@@ -138,3 +138,18 @@ export async function completarReservaApi(id) {
   const payload = await httpPost(ENDPOINTS.completarReserva(id), {})
   return mapBackendReservationToFrontend(payload ?? {}, buildClassesById())
 }
+
+// ── Cortesías del coach (sus clases, límite mensual) ───────────────────────
+export async function getCortesiaCoachResumenApi() {
+  const data = await httpGet(ENDPOINTS.cortesiaCoachResumen)
+  return { limit: Number(data?.limit ?? 0), used: Number(data?.used ?? 0), remaining: Number(data?.remaining ?? 0) }
+}
+
+export async function buscarClientesCortesiaCoachApi(search) {
+  const data = await httpGet(ENDPOINTS.cortesiaCoachClientes(search))
+  return (Array.isArray(data) ? data : []).map((row) => ({ id: row.id, name: row.name, phoneHint: row.phone_hint ?? null }))
+}
+
+export async function crearCortesiaCoachApi({ occurrenceId, userId }) {
+  return httpPost(ENDPOINTS.cortesiaCoach, { occurrence_id: occurrenceId, user_id: userId })
+}

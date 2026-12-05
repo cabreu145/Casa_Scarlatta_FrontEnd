@@ -31,7 +31,7 @@
 }
 
 .headerTitle {
-  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: normal;
   font-weight: 700;
   font-size: clamp(32px, 5vw, 46px);
@@ -43,7 +43,7 @@
 
 /* Título del registro: centrado, recto, formal */
 .headerTitleRegister {
-  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: normal;
   font-weight: 700;
   font-size: clamp(32px, 5vw, 46px);

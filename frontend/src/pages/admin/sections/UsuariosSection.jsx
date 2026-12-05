@@ -2,6 +2,16 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+// «2026-06-11» → «11 jun 2026» (sin pasar por Date para no correr el día por zona horaria).
+function formatFechaRegistro(valor) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor ?? ''))
+  if (!match) return '-'
+  const mes = MESES_CORTOS[Number(match[2]) - 1]
+  return mes ? `${Number(match[3])} ${mes} ${match[1]}` : '-'
+}
+
 function Tag({ color, children }) {
   const cls = {
     green: styles.tagGreen,
@@ -189,7 +199,10 @@ export default function UsuariosSection({
                         </div>
                       </div>
                     </td>
-                    <td>{client.createdAt ?? '-'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }} title={client.createdAtEstimated ? 'Fecha aproximada: primera actividad registrada del cliente' : undefined}>
+                      {formatFechaRegistro(client.createdAt)}
+                      {client.createdAt && client.createdAtEstimated && <small style={{ display: 'block', opacity: 0.7 }}>aprox.</small>}
+                    </td>
                     <td>{client.paquete || '-'}</td>
                     <td>{client.creditsBalance ?? client.clasesPaquete ?? 0}</td>
                     <td>{client.activeMembership?.expiresAt ?? client.paqueteInfo?.fechaVencimiento ?? '-'}</td>

@@ -28,6 +28,8 @@ import {
   getTodayCashClosingSummary,
   listCashClosings,
   openCashShift,
+  registerCashMovement,
+  cancelCashMovement,
 } from '@/services/cashClosingsApiService'
 import {
   getFinanceCategories,
@@ -521,6 +523,26 @@ export function useExecuteCashShiftMutation() {
   })
 }
 
+export function useRegisterCashMovementMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ closureId, ...payload }) => registerCashMovement(closureId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+    },
+  })
+}
+
+export function useCancelCashMovementMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ closureId, movementId, reason }) => cancelCashMovement(closureId, movementId, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+    },
+  })
+}
+
 export function useExpensesQuery({
   page = 1,
   pageSize = 20,
@@ -529,6 +551,7 @@ export function useExpensesQuery({
   category,
   status,
   paymentMethod,
+  origin,
   enabled = false,
 } = {}) {
   const normalizedPageSize = Math.min(Math.max(1, Number(pageSize) || 20), 100)
@@ -541,6 +564,7 @@ export function useExpensesQuery({
       category: category || 'all',
       status: status || 'all',
       paymentMethod: paymentMethod || 'all',
+      origin: origin || 'all',
     }),
     queryFn: () => listExpenses({
       page,
@@ -550,6 +574,7 @@ export function useExpensesQuery({
       category,
       status,
       paymentMethod,
+      origin,
     }),
     enabled,
     placeholderData: (previousData) => previousData,

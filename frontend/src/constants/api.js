@@ -57,6 +57,9 @@ export const ENDPOINTS = {
   reservaById: (id) => withPrefix(`/reservas/${id}`),
   crearReserva: withPrefix('/reservas'),
   crearReservaCortesia: withPrefix('/reservas/cortesia'),
+  cortesiaCoach: withPrefix('/reservas/cortesia/coach'),
+  cortesiaCoachResumen: withPrefix('/reservas/cortesia/coach/resumen'),
+  cortesiaCoachClientes: (search, limit = 20) => withPrefix(`/reservas/cortesia/coach/clientes?search=${encodeURIComponent(search ?? '')}&limit=${limit}`),
   otorgarCreditoCortesia: withPrefix('/reservas/cortesia/credito'),
   revocarCreditoCortesia: withPrefix('/reservas/cortesia/credito/revocar'),
   cancelarReservasMultiple: withPrefix('/reservas/cancelar-multiple'),
@@ -168,9 +171,25 @@ export const ENDPOINTS = {
     withQuery('/cortes', { page, page_size: pageSize, from, to, shift_key: shiftKey }),
   corteById: (id) => withPrefix(`/cortes/${id}`),
   ejecutarCorte: withPrefix('/cortes/ejecutar'),
+  corteMovimientos: (id) => withPrefix(`/cortes/${id}/movimientos`),
+  corteMovimientoCancelar: (id, movementId) => withPrefix(`/cortes/${id}/movimientos/${movementId}/cancelar`),
+
+  pagoEquipoQuincena: ({ from, to, date } = {}) => withQuery('/pago-equipo/quincena', { from, to, date }),
+  pagoEquipoPagos: withPrefix('/pago-equipo/pagos'),
+  pagoEquipoPagosPaginated: ({ page, pageSize, from, to, kind, status, userId } = {}) =>
+    withQuery('/pago-equipo/pagos', { page, page_size: pageSize, from, to, kind, status, user_id: userId }),
+  pagoEquipoPagoById: (id) => withPrefix(`/pago-equipo/pagos/${id}`),
+  pagoEquipoPagoCancelar: (id) => withPrefix(`/pago-equipo/pagos/${id}/cancelar`),
+
+  recordatoriosPlantillas: ({ includeInactive } = {}) =>
+    withQuery('/recordatorios/plantillas', { include_inactive: includeInactive ? 'true' : undefined }),
+  recordatoriosPlantillasCreate: withPrefix('/recordatorios/plantillas'),
+  recordatorioPlantillaById: (id) => withPrefix(`/recordatorios/plantillas/${id}`),
+  recordatoriosReservas: ({ date } = {}) => withQuery('/recordatorios/reservas', { date }),
+  recordatoriosClientes: ({ search, limit } = {}) => withQuery('/recordatorios/clientes', { search, limit }),
 
   gastos: withPrefix('/gastos'),
-  gastosPaginated: ({ page, pageSize, from, to, category, status, paymentMethod }) =>
+  gastosPaginated: ({ page, pageSize, from, to, category, status, paymentMethod, origin }) =>
     withQuery('/gastos', {
       page,
       page_size: pageSize,
@@ -179,6 +198,7 @@ export const ENDPOINTS = {
       category,
       status,
       payment_method: paymentMethod,
+      origin,
     }),
   gastoById: (id) => withPrefix(`/gastos/${id}`),
   gastoCancelarById: (id) => withPrefix(`/gastos/${id}/cancelar`),
@@ -190,6 +210,7 @@ export const ENDPOINTS = {
   marcarLeida: (id) => withPrefix(`/notificaciones/${id}/read`),
   marcarTodasLeidas: withPrefix('/notificaciones/read-all'),
 
+  configuracionEstudio: withPrefix('/configuracion'),
   configuracionEmail: withPrefix('/configuracion/email'),
   siteConfiguration: withPrefix('/configuracion/site'),
   siteConfigurationUpload: withPrefix('/configuracion/site/upload'),

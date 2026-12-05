@@ -4,9 +4,9 @@ import DateNavigator from '@/components/ui/DateNavigator'
 import {
   useClientPackagePurchaseHistoryQuery,
   useClientRetentionReportQuery,
-  useCoachPaymentsReportQuery,
   useCoachesReportQuery,
   useFinanceReportQuery,
+  useCoachPaymentsReportQuery,
   useCreatePayTableMutation,
   useDeletePayTableMutation,
   usePayTableQuery,
@@ -28,7 +28,7 @@ import {
 } from '@/hooks/useApiQueries'
 import { useAuth } from '@/context/AuthContext'
 import { hasPermission } from '@/auth/permissions'
-import { abrirReportePDF, abrirCortesDetalladoPDF, abrirInventarioDetalladoPDF, abrirFinancieroDetalladoPDF, abrirUsuariosDetalladoPDF } from '@/utils/reportePDF'
+import { abrirReportePDF, abrirCortesDetalladoPDF, abrirVentanaPDF, cerrarVentanaPDF, MENSAJE_VENTANA_BLOQUEADA, abrirInventarioDetalladoPDF, abrirFinancieroDetalladoPDF, abrirUsuariosDetalladoPDF } from '@/utils/reportePDF'
 import { buildReportFilename, downloadCsvFromRows, downloadCsvFromBlocks } from '@/utils/reportExport'
 import { exportFinanceCsv } from '@/services/financeApiService'
 import { getCashClosingDetail } from '@/services/cashClosingsApiService'
@@ -180,7 +180,7 @@ function MetricCard({ label, value, helper, accent = 'var(--text-primary)' }) {
       }}>
         {label}
       </div>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, color: accent, lineHeight: 1.1, marginBottom: 4 }}>{value}</div>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(18px, 1vw + 13px, 22px)', color: accent, lineHeight: 1.1, marginBottom: 4, overflowWrap: 'anywhere' }}>{value}</div>
       <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{helper}</div>
     </div>
   )
@@ -421,7 +421,7 @@ function buildCorteDetailedRows(cortes = []) {
         ...base,
         Tipo: 'Venta',
         'Folio / Categoría': s.folio || '—',
-        'Cliente / Descripción': s.customerName || s.customerEmail || 'Venta mostrador',
+        'Cliente / Descripción': s.customerName || s.customerEmail || 'Mostrador (sin cliente)',
         Producto: producto,
         Cantidad: items.length ? cantidad : '—',
         Método: corteCsvMetodoPago(s.paymentMethod),
@@ -601,7 +601,6 @@ export default function ReportesApiSection({ inPanel = false }) {
     payMxn: '',
     isActive: true,
   })
-  const [coachPaymentsExpandedId, setCoachPaymentsExpandedId] = useState(null)
   const [financeTransactionsExpanded, setFinanceTransactionsExpanded] = useState(false)
   const [clientRetentionExpanded, setClientRetentionExpanded] = useState(false)
   const [exportingFinanceType, setExportingFinanceType] = useState(null)
@@ -678,6 +677,7 @@ export default function ReportesApiSection({ inPanel = false }) {
   const topClasses = topClassesQuery.data?.items ?? []
   const occupancy = occupancyQuery.data?.items ?? []
   const coachPayments = coachPaymentsQuery.data ?? { items: [], coachesCount: 0, classesCount: 0, attendanceCount: 0, totalPayMxn: 0, missingRateClasses: 0 }
+  const coachPaymentsRows = useMemo(() => coachPaymentsRowsFromReport(coachPayments), [coachPayments])
   const payTableItems = payTableQuery.data?.items ?? []
 
   const financeRows = useMemo(() => lineItemsFromSummary(finance, label), [finance, label])
@@ -687,7 +687,6 @@ export default function ReportesApiSection({ inPanel = false }) {
   const coachesRows = useMemo(() => coachesRowsFromReport(coaches), [coaches])
   const topClassesRows = useMemo(() => topClassesRowsFromReport(topClasses), [topClasses])
   const occupancyRows = useMemo(() => occupancyRowsFromReport(occupancy), [occupancy])
-  const coachPaymentsRows = useMemo(() => coachPaymentsRowsFromReport(coachPayments), [coachPayments])
   const payTableRows = useMemo(() => payTableRowsFromReport(payTableItems), [payTableItems])
 
   const siteConfig = siteConfigQuery.data ?? {}
@@ -777,7 +776,7 @@ export default function ReportesApiSection({ inPanel = false }) {
             Hora:     hora,
             Folio:    sale.folio || '—',
             Tipo:     'Ingreso',
-            Concepto: clienteNombre || 'Venta mostrador',
+            Concepto: clienteNombre || 'Mostrador (sin cliente)',
             Producto: producto,
             Método:   metodo,
             Monto:    sale.totalMxn ?? sale.total_mxn ?? 0,
@@ -1295,12 +1294,15 @@ export default function ReportesApiSection({ inPanel = false }) {
           }}
           onPdf={async () => {
             if (!cashClosingItems.length) { toast('Sin cortes para exportar.', { icon: '📋' }); return }
+            const ventana = abrirVentanaPDF('Cortes de caja')
+            if (!ventana) { toast.error(MENSAJE_VENTANA_BLOQUEADA); return }
             try {
               const details = await Promise.all(cashClosingItems.map((c) => getCashClosingDetail(c.id)))
               const rangeLabel = `${formatDateMx(from)} a ${formatDateMx(to)}`
-              abrirCortesDetalladoPDF({ titulo: `Cortes de caja — ${rangeLabel}`, cortes: details, siteInfo })
-            } catch {
-              toast.error('No se pudo generar el PDF de cortes.')
+              abrirCortesDetalladoPDF({ titulo: `Cortes de caja — ${rangeLabel}`, cortes: details, siteInfo, ventana })
+            } catch (error) {
+              cerrarVentanaPDF(ventana)
+              toast.error(error?.message || 'No se pudo generar el PDF de cortes. Intenta de nuevo.')
             }
           }}
         />
@@ -1473,7 +1475,7 @@ export default function ReportesApiSection({ inPanel = false }) {
 
         <SectionCard title="Reporte de coaches" subtitle="Clases, reservas y asistencia">
           <div style={{ marginBottom: 8, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-            Pago de coaches real disponible en sección inferior.
+            El pago a coaches se registra en «Pago al equipo».
           </div>
           {coaches.length > 0 ? (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -1831,117 +1833,6 @@ export default function ReportesApiSection({ inPanel = false }) {
             </div>
           )
         })()}
-      </SectionCard>
-
-      <SectionCard title="Pago de coaches" subtitle={`Rango ${formatDateMx(from)} a ${formatDateMx(to)}`}>
-        {coachPayments.missingRateClasses > 0 && (
-          <div style={{
-            marginBottom: 12,
-            padding: '10px 14px',
-            borderRadius: 8,
-            background: 'rgba(245,158,11,0.08)',
-            border: '1px solid rgba(245,158,11,0.3)',
-            color: '#fbbf24',
-            fontFamily: 'var(--font-body)',
-            fontSize: 13,
-          }}>
-            Hay clases sin tarifa configurada en el tabulador.
-          </div>
-        )}
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 16 }}>
-          <MetricCard label="Coaches" value={String(coachPayments.coachesCount ?? coachPayments.items.length)} helper={`Clases ${coachPayments.classesCount ?? 0}`} accent="#22c55e" />
-          <MetricCard label="Total a pagar" value={formatMoneyMx(coachPayments.totalPayMxn)} helper={`Asistencias pagadas ${coachPayments.attendanceCount ?? 0}${coachPayments.courtesyCount > 0 ? ` · Cortesía ${coachPayments.courtesyCount}` : ''}`} accent="#3b82f6" />
-          <MetricCard label="Clases sin tarifa" value={String(coachPayments.missingRateClasses ?? 0)} helper="Requiere tabulador" accent="#ef4444" />
-        </div>
-
-        {coachPayments.items.length > 0 ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                {['Coach', 'Clases', 'Asist.', 'Cortesía', 'Total a pagar', 'Sin tarifa', 'Detalle'].map((head) => (
-                  <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    {head}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {coachPayments.items.map((coach) => (
-                <Fragment key={coach.coachId ?? coach.name}>
-                  <tr style={{ borderBottom: '1px solid var(--neutral-border)' }}>
-                    <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>{coach.name}</td>
-                    <td style={{ padding: '10px' }}>{coach.classesCount}</td>
-                    <td style={{ padding: '10px' }}>{coach.attendanceCount}</td>
-                    <td style={{ padding: '10px', color: (coach.courtesyCount ?? 0) > 0 ? '#a855f7' : 'var(--text-muted)' }}>{coach.courtesyCount ?? 0}</td>
-                    <td style={{ padding: '10px', fontWeight: 600, color: '#22c55e' }}>{formatMoneyMx(coach.totalPayMxn)}</td>
-                    <td style={{ padding: '10px', color: coach.missingRateClasses > 0 ? '#fbbf24' : 'var(--text-primary)' }}>{coach.missingRateClasses}</td>
-                    <td style={{ padding: '10px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setCoachPaymentsExpandedId((current) => (current === coach.coachId ? null : coach.coachId))}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 8,
-                          border: '1px solid rgba(59,130,246,0.35)',
-                          background: 'rgba(59,130,246,0.08)',
-                          color: '#93c5fd',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {coachPaymentsExpandedId === coach.coachId ? 'Ocultar' : 'Ver detalle'}
-                      </button>
-                    </td>
-                  </tr>
-                  {coachPaymentsExpandedId === coach.coachId && (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '0 10px 14px' }}>
-                        <div style={{ marginTop: 10, border: '1px solid var(--neutral-border)', borderRadius: 10, overflow: 'hidden' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead>
-                              <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
-                                {['Fecha', 'Hora', 'Clase', 'Disciplina', 'Total cupos', 'Cortesía', 'Asistentes reales', 'Pago', 'Estatus'].map((head) => (
-                                  <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                    {head}
-                                  </th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {coach.details.length > 0 ? [...coach.details].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)).map((detail, index) => (
-                                <tr key={`${coach.coachId ?? coach.name}-${index}`} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
-                                  <td style={{ padding: '8px 10px' }}>{detail.date ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.time ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.className ?? 'Clase'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.discipline ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{(detail.courtesyCount ?? 0) + (detail.attendees ?? 0)}</td>
-                                  <td style={{ padding: '8px 10px', color: (detail.courtesyCount ?? 0) > 0 ? '#a855f7' : 'var(--text-muted)' }}>{detail.courtesyCount ?? 0}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.attendees ?? 0}</td>
-                                  <td style={{ padding: '8px 10px', fontWeight: 600, color: detail.status === 'missing_rate' ? '#fbbf24' : '#22c55e' }}>{formatMoneyMx(detail.payMxn)}</td>
-                                  <td style={{ padding: '8px 10px', color: detail.status === 'missing_rate' ? '#fbbf24' : 'var(--text-muted)' }}>{detail.status === 'missing_rate' ? 'Sin tarifa' : 'Calculado'}</td>
-                                </tr>
-                              )) : (
-                                <tr>
-                                  <td colSpan={9} style={{ padding: '12px 10px', color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                                    Sin detalle para este coach.
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <EmptyState>No hay datos de pago de coaches para este rango.</EmptyState>
-        )}
       </SectionCard>
 
       {canReadPayTable && (

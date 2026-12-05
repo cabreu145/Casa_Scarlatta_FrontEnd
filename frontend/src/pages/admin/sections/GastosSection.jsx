@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
+import { Ban, Eye, Pencil, Plus, Trash2 } from 'lucide-react'
 import styles from '../AdminPanel.module.css'
+import g from './GastosSection.module.css'
 import PosEntityModal from '../components/PosEntityModal'
 import PaginationControls from '@/components/ui/PaginationControls'
 import { useGastosStore } from '@/stores/gastosStore'
+import { useAuthStore } from '@/stores/authStore'
 import {
   EXPENSE_CATEGORY_OPTIONS,
   EXPENSE_PAYMENT_METHODS,
+  TEAM_PAYMENT_CATEGORIES,
   buildExpenseApiPayload,
+  expenseCategoryLabel,
+  isOutsideCashCategory,
   validateExpenseApiPayload,
 } from '../expenseApiPayload'
 import {
@@ -183,8 +189,28 @@ function deleteLegacyExpense(id) {
   }))
 }
 
+function emptyExpenseForm() {
+  return {
+    expenseDate: todayLocalDate(),
+    category: 'insumos',
+    description: '',
+    amountMxn: '',
+    paymentMethod: 'cash',
+    notes: '',
+    fromCashDrawer: true,
+  }
+}
+
+function expenseOriginLabel(expense) {
+  if (expense?.teamPaymentId) return 'Pago al equipo'
+  return expense?.affectsCash === false ? 'Administrativo' : 'De caja'
+}
+
 export default function GastosSection({ inPanel = false, isActive = true, useApiMode: useApiModeOverride } = {}) {
   const legacyExpenses = useGastosStore((state) => state.gastos)
+  const usuario = useAuthStore((state) => state.usuario)
+  const isAdmin = String(usuario?.role ?? usuario?.rol ?? '').toLowerCase() === 'admin'
+  const [origin, setOrigin] = useState('all')
   const [page, setPage] = useState(1)
   const [pageSize] = useState(20)
   const [from, setFrom] = useState('')
@@ -193,14 +219,7 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
   const [status, setStatus] = useState('all')
   const [paymentMethod, setPaymentMethod] = useState('all')
   const [expenseModal, setExpenseModal] = useState(null)
-  const [expenseForm, setExpenseForm] = useState({
-    expenseDate: todayLocalDate(),
-    category: 'insumos',
-    description: '',
-    amountMxn: '',
-    paymentMethod: 'cash',
-    notes: '',
-  })
+  const [expenseForm, setExpenseForm] = useState(emptyExpenseForm)
   const [detailId, setDetailId] = useState(null)
   const [cancelModal, setCancelModal] = useState(null)
   const [cancelReason, setCancelReason] = useState('')
@@ -216,6 +235,7 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
     category: category === 'all' ? undefined : category,
     status: status === 'all' ? undefined : status,
     paymentMethod: paymentMethod === 'all' ? undefined : paymentMethod,
+    origin: origin === 'all' ? undefined : origin,
     enabled: apiEnabled,
   })
   const expenseDetailQuery = useExpenseDetailQuery(detailId, {
@@ -257,18 +277,15 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
 
   const openCreateModal = () => {
     setExpenseModal({ mode: 'create', expense: null })
-    setExpenseForm({
-      expenseDate: todayLocalDate(),
-      category: 'insumos',
-      description: '',
-      amountMxn: '',
-      paymentMethod: 'cash',
-      notes: '',
-    })
+    setExpenseForm(emptyExpenseForm())
   }
 
   const openEditModal = (expense) => {
     if (!expense || expense.status === 'cancelled') return
+    if (expense.teamPaymentId) {
+      toast.error('Este gasto viene de «Pago al equipo». Para corregirlo, cancela el pago ahí y vuelve a registrarlo.')
+      return
+    }
     setExpenseModal({ mode: 'edit', expense })
     setExpenseForm({
       expenseDate: expense.expenseDate ?? todayLocalDate(),
@@ -277,23 +294,34 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
       amountMxn: String(expense.amountMxn ?? ''),
       paymentMethod: expense.paymentMethod ?? 'cash',
       notes: expense.notes ?? '',
+      fromCashDrawer: expense.affectsCash !== false,
     })
   }
 
   const closeExpenseModal = () => {
     setExpenseModal(null)
-    setExpenseForm({
-      expenseDate: todayLocalDate(),
-      category: 'insumos',
-      description: '',
-      amountMxn: '',
-      paymentMethod: 'cash',
-      notes: '',
-    })
+    setExpenseForm(emptyExpenseForm())
   }
 
+  const isEditing = expenseModal?.mode === 'edit'
+  const categoryOutsideCash = isOutsideCashCategory(expenseForm.category)
+  // De caja = sale del cajón del turno abierto. Recepción solo registra gastos de caja.
+  const formFromCashDrawer = isEditing
+    ? expenseModal?.expense?.affectsCash !== false
+    : (!isAdmin || (expenseForm.fromCashDrawer && !categoryOutsideCash))
+
   const saveExpense = async () => {
-    const payload = buildExpenseApiPayload(expenseForm)
+    const formToSend = {
+      ...expenseForm,
+      ...(formFromCashDrawer ? { paymentMethod: 'cash' } : {}),
+      ...(isEditing ? {} : { fromCashDrawer: formFromCashDrawer }),
+    }
+    if (isEditing) delete formToSend.fromCashDrawer
+    if (!formFromCashDrawer && expenseForm.expenseDate > todayLocalDate()) {
+      toast.error('La fecha del gasto no puede ser futura.')
+      return
+    }
+    const payload = buildExpenseApiPayload(formToSend)
     const validationError = validateExpenseApiPayload(payload)
     if (validationError) {
       toast.error(validationError)
@@ -305,12 +333,12 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
         if (expenseModal?.mode === 'edit' && expenseModal?.expense?.id) {
           await updateMutation.mutateAsync({
             id: expenseModal.expense.id,
-            payload: expenseForm,
+            payload: formToSend,
           })
           toast.success('Gasto actualizado')
         } else {
-          await createMutation.mutateAsync(expenseForm)
-          toast.success('Gasto creado')
+          await createMutation.mutateAsync(formToSend)
+          toast.success(formFromCashDrawer ? 'Gasto de caja registrado en el turno abierto' : 'Gasto administrativo registrado (no afecta la caja)')
         }
       } else if (expenseModal?.mode === 'edit' && expenseModal?.expense?.id) {
         updateLegacyExpense(expenseModal.expense.id, expenseForm)
@@ -328,6 +356,10 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
 
   const openCancelModal = (expense) => {
     if (!expense || expense.status === 'cancelled') return
+    if (expense.teamPaymentId) {
+      toast.error('Este gasto viene de «Pago al equipo». Cancélalo desde el pago correspondiente.')
+      return
+    }
     setCancelModal(expense)
     setCancelReason('')
   }
@@ -366,52 +398,33 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
   return (
     <>
       <div className={inPanel ? undefined : styles.page}>
-        <div className={styles.sectionTopRow}>
+        <div className={g.topRow}>
           <div>
-            <div className={styles.cardTitle} style={{ marginBottom: 4 }}>Gastos operativos</div>
-            <div style={{ color: 'var(--muted)', fontSize: 13 }}>
-              Gastos activos del día impactan cortes abiertos. Corte cerrado conserva snapshot.
-            </div>
+            <div className={styles.cardTitle} style={{ marginBottom: 0 }}>Gastos operativos</div>
+            <p className={g.topRowTexto}>
+              Solo los gastos <strong>de caja</strong> salen del efectivo del turno abierto. Los <strong>administrativos</strong> (renta, nómina, pagos al equipo) cuentan solo en Finanzas.
+            </p>
           </div>
-          <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={openCreateModal}>
+          <button className={`${styles.btn} ${styles.btnPrimary} ${g.botonNuevo}`} type="button" onClick={openCreateModal}>
+            <Plus size={16} aria-hidden="true" />
             Nuevo gasto
           </button>
         </div>
 
-        <div className={styles.card} style={{ marginBottom: 16 }}>
+        <div className={`${styles.card} ${g.seccion}`}>
           <div className={styles.cardHeader}>
             <div className={styles.cardTitle}>Resumen</div>
             <span style={{ color: 'var(--muted)', fontSize: 12 }}>{summary.count} registros</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <div className={g.miniTiles}>
             {[
-              { label: 'Activos', value: money(summary.activeTotal) },
-              { label: 'Cancelados', value: money(summary.cancelledTotal) },
-              { label: 'Conteo', value: String(summary.count) },
+              { label: 'Activos', value: money(summary.activeTotal), tono: g.tonoExito },
+              { label: 'Cancelados', value: money(summary.cancelledTotal), tono: g.tonoError },
+              { label: 'Conteo', value: String(summary.count), tono: '' },
             ].map((item) => (
-              <div
-                key={item.label}
-                style={{
-                  padding: 14,
-                  borderRadius: 12,
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  background: 'rgba(255,255,255,0.02)',
-                }}
-              >
-                <div
-                  style={{
-                    color: 'var(--muted)',
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.08em',
-                    marginBottom: 6,
-                  }}
-                >
-                  {item.label}
-                </div>
-                <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {item.value}
-                </div>
+              <div key={item.label} className={`${g.miniTile} ${item.tono}`}>
+                <span className={g.miniTileLabel}>{item.label}</span>
+                <span className={g.miniTileValor}>{item.value}</span>
               </div>
             ))}
           </div>
@@ -423,21 +436,28 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
             <span style={{ color: 'var(--muted)', fontSize: 12 }}>Importes en MXN</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 12 }}>
-            <input className={styles.searchInput} type="date" value={from} onChange={(event) => { setPage(1); setFrom(event.target.value) }} />
-            <input className={styles.searchInput} type="date" value={to} onChange={(event) => { setPage(1); setTo(event.target.value) }} />
-            <select className={styles.formSelect} value={category} onChange={(event) => { setPage(1); setCategory(event.target.value) }}>
+          <div className={g.filtros}>
+            <input className={styles.searchInput} type="date" aria-label="Desde" value={from} onChange={(event) => { setPage(1); setFrom(event.target.value) }} />
+            <input className={styles.searchInput} type="date" aria-label="Hasta" value={to} onChange={(event) => { setPage(1); setTo(event.target.value) }} />
+            <select className={styles.formSelect} value={category} onChange={(event) => { setPage(1); setCategory(event.target.value) }} aria-label="Categoría">
               <option value="all">Todas las categorías</option>
-              {EXPENSE_CATEGORY_OPTIONS.map((option) => (
-                <option key={option} value={option}>{option}</option>
+              {[...EXPENSE_CATEGORY_OPTIONS, ...(isAdmin ? TEAM_PAYMENT_CATEGORIES : [])].map((option) => (
+                <option key={option} value={option}>{expenseCategoryLabel(option)}</option>
               ))}
             </select>
-            <select className={styles.formSelect} value={status} onChange={(event) => { setPage(1); setStatus(event.target.value) }}>
+            {isAdmin && (
+              <select className={styles.formSelect} value={origin} onChange={(event) => { setPage(1); setOrigin(event.target.value) }} aria-label="Origen del gasto">
+                <option value="all">Caja y administrativos</option>
+                <option value="caja">Solo de caja</option>
+                <option value="administrativo">Solo administrativos</option>
+              </select>
+            )}
+            <select className={styles.formSelect} aria-label="Filtrar gastos por estado" value={status} onChange={(event) => { setPage(1); setStatus(event.target.value) }}>
               <option value="all">Todos los estados</option>
               <option value="active">Activos</option>
               <option value="cancelled">Cancelados</option>
             </select>
-            <select className={styles.formSelect} value={paymentMethod} onChange={(event) => { setPage(1); setPaymentMethod(event.target.value) }}>
+            <select className={styles.formSelect} aria-label="Filtrar gastos por método de pago" value={paymentMethod} onChange={(event) => { setPage(1); setPaymentMethod(event.target.value) }}>
               <option value="all">Todos los métodos</option>
               {EXPENSE_PAYMENT_METHODS.map((method) => (
                 <option key={method.value} value={method.value}>{method.label}</option>
@@ -450,9 +470,7 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
 
           <div className={styles.tableWrap}>
             {visibleExpenses.length === 0 ? (
-              <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted)' }}>
-                No hay gastos para mostrar.
-              </div>
+              <div className={g.vacio}>No hay gastos para mostrar.</div>
             ) : (
               <table>
                 <thead>
@@ -468,46 +486,34 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
                 </thead>
                 <tbody>
                   {visibleExpenses.map((expense) => {
-                    const disabled = expense.status === 'cancelled'
+                    const disabled = expense.status === 'cancelled' || Boolean(expense.teamPaymentId)
+                    const bloqueo = expense.teamPaymentId ? 'Es un pago al equipo: se gestiona en «Pago al equipo»' : expense.status === 'cancelled' ? 'Gasto cancelado' : undefined
                     return (
                       <tr key={expense.id ?? `${expense.expenseDate}-${expense.description}`}>
-                        <td>{formatDate(expense.expenseDate)}</td>
-                        <td>{expense.category}</td>
+                        <td className={g.muted}>{formatDate(expense.expenseDate)}</td>
+                        <td>{expenseCategoryLabel(expense.category)}</td>
                         <td>{expense.description}</td>
-                        <td>{paymentMethodLabel(expense.paymentMethod)}</td>
-                        <td>{money(expense.amountMxn)}</td>
-                        <td>{statusLabel(expense.status)}</td>
+                        <td className={g.muted}>{paymentMethodLabel(expense.paymentMethod)}</td>
+                        <td className={g.monto}>{money(expense.amountMxn)}</td>
                         <td>
-                          <div style={{ display: 'flex', flexWrap: 'nowrap', gap: 4 }}>
-                            <button type="button" className={`${styles.btn} ${styles.btnGhost}`} style={{ padding: '4px 8px', fontSize: 12 }} onClick={() => setDetailId(expense.id)}>
-                              Ver
+                          <span className={`${g.tag} ${expense.status === 'cancelled' ? g.tagRojo : g.tagVerde}`}>{statusLabel(expense.status)}</span>
+                          <span className={g.sub} title={expense.teamPaymentId ? 'Se gestiona en Pago al equipo' : undefined}>
+                            {expenseOriginLabel(expense)}
+                          </span>
+                        </td>
+                        <td>
+                          <div className={g.acciones}>
+                            <button type="button" className={g.accion} onClick={() => setDetailId(expense.id)} aria-label="Ver gasto" title="Ver">
+                              <Eye size={15} />
                             </button>
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnGhost}`}
-                              style={{ padding: '4px 8px', fontSize: 12 }}
-                              onClick={() => openEditModal(expense)}
-                              disabled={disabled}
-                            >
-                              Editar
+                            <button type="button" className={g.accion} onClick={() => openEditModal(expense)} disabled={disabled} aria-label="Editar gasto" title={bloqueo ?? 'Editar'}>
+                              <Pencil size={15} />
                             </button>
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnGhost}`}
-                              style={{ padding: '4px 8px', fontSize: 12 }}
-                              onClick={() => openCancelModal(expense)}
-                              disabled={disabled}
-                            >
-                              Cancelar
+                            <button type="button" className={g.accion} onClick={() => openCancelModal(expense)} disabled={disabled} aria-label="Cancelar gasto" title={bloqueo ?? 'Cancelar'}>
+                              <Ban size={15} />
                             </button>
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnGhost}`}
-                              style={{ padding: '4px 8px', fontSize: 12 }}
-                              onClick={() => setDeleteModal(expense)}
-                              disabled={disabled}
-                            >
-                              Eliminar
+                            <button type="button" className={`${g.accion} ${g.accionPeligro}`} onClick={() => setDeleteModal(expense)} disabled={disabled} aria-label="Eliminar gasto" title={bloqueo ?? 'Eliminar'}>
+                              <Trash2 size={15} />
                             </button>
                           </div>
                         </td>
@@ -557,15 +563,47 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
             )}
           >
             <div className={styles.formGrid}>
+              {isAdmin && !isEditing && (
+                <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
+                  <label
+                    htmlFor="expense-from-cash"
+                    style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minHeight: 44, cursor: categoryOutsideCash ? 'not-allowed' : 'pointer' }}
+                  >
+                    <input
+                      id="expense-from-cash"
+                      type="checkbox"
+                      style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0 }}
+                      checked={formFromCashDrawer}
+                      disabled={categoryOutsideCash}
+                      onChange={(event) => setExpenseForm((current) => ({ ...current, fromCashDrawer: event.target.checked }))}
+                    />
+                    <span>
+                      <strong style={{ display: 'block' }}>Sale de la caja (efectivo del turno abierto)</strong>
+                      <span style={{ color: 'var(--muted)', fontSize: 13 }}>
+                        {categoryOutsideCash
+                          ? 'Esta categoría nunca sale de la caja: se guarda como gasto administrativo.'
+                          : formFromCashDrawer
+                            ? 'Se descuenta del efectivo esperado del corte del turno abierto.'
+                            : 'Gasto administrativo: no afecta el efectivo ni el corte de caja.'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
               <div className={styles.formGroup}>
                 <label className={styles.formLabel} htmlFor="expense-date">Fecha</label>
                 <input
                   id="expense-date"
                   className={styles.formInput}
                   type="date"
-                  value={expenseForm.expenseDate}
+                  value={formFromCashDrawer && !isEditing ? todayLocalDate() : expenseForm.expenseDate}
+                  max={todayLocalDate()}
+                  disabled={formFromCashDrawer}
                   onChange={(event) => setExpenseForm((current) => ({ ...current, expenseDate: event.target.value }))}
                 />
+                {formFromCashDrawer && (
+                  <span style={{ color: 'var(--muted)', fontSize: 12 }}>Los gastos de caja llevan la fecha del turno.</span>
+                )}
               </div>
               <div className={styles.formGroup}>
                 <label className={styles.formLabel} htmlFor="expense-category">Categoría</label>
@@ -575,9 +613,11 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
                   value={expenseForm.category}
                   onChange={(event) => setExpenseForm((current) => ({ ...current, category: event.target.value }))}
                 >
-                  {EXPENSE_CATEGORY_OPTIONS.map((option) => (
-                    <option key={option} value={option}>{option}</option>
-                  ))}
+                  {EXPENSE_CATEGORY_OPTIONS
+                    .filter((option) => isAdmin || !isOutsideCashCategory(option))
+                    .map((option) => (
+                      <option key={option} value={option}>{expenseCategoryLabel(option)}</option>
+                    ))}
                 </select>
               </div>
               <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
@@ -608,7 +648,8 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
                 <select
                   id="expense-payment-method"
                   className={styles.formSelect}
-                  value={expenseForm.paymentMethod}
+                  disabled={formFromCashDrawer}
+                  value={formFromCashDrawer ? 'cash' : expenseForm.paymentMethod}
                   onChange={(event) => setExpenseForm((current) => ({ ...current, paymentMethod: event.target.value }))}
                 >
                   {EXPENSE_PAYMENT_METHODS.map((method) => (
@@ -653,7 +694,8 @@ export default function GastosSection({ inPanel = false, isActive = true, useApi
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
                   {[
                     { label: 'Fecha', value: formatDate(detail.expenseDate) },
-                    { label: 'Categoría', value: detail.category },
+                    { label: 'Origen', value: expenseOriginLabel(detail) },
+                    { label: 'Categoría', value: expenseCategoryLabel(detail.category) },
                     { label: 'Descripción', value: detail.description },
                     { label: 'Monto', value: money(detail.amountMxn) },
                     { label: 'Método', value: paymentMethodLabel(detail.paymentMethod) },

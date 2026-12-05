@@ -80,16 +80,25 @@ export default function CoachesSection({
             const isInactive = c.status === 'inactive' || c.activo === false
             return (
               <div key={coachKey} className={styles.coachCard}>
-                <CoachAvatar
-                  name={name}
-                  avatarUrl={c.foto || c.avatarUrl}
-                  size={64}
-                  className={styles.coachPhoto}
-                  objectPosition="center 15%"
-                />
                 <div className={styles.coachInfo}>
-                  <div className={styles.coachName}>{name}</div>
-                  <div className={styles.coachSpec}>{c.especialidad ?? c.specialty ?? resolveCoachDisciplina(c)}</div>
+                  <div className={styles.coachHeader}>
+                    <div className={styles.coachHeaderText}>
+                      <div className={styles.coachName}>{name}</div>
+                      <div className={styles.coachSpec}>{c.especialidad ?? c.specialty ?? resolveCoachDisciplina(c)}</div>
+                      {isInactive && (
+                        <span style={{ display: 'inline-block', marginTop: 6, fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(239,68,68,0.12)', color: '#fca5a5' }}>
+                          Dado de baja
+                        </span>
+                      )}
+                    </div>
+                    <CoachAvatar
+                      name={name}
+                      avatarUrl={c.foto || c.avatarUrl}
+                      size={120}
+                      className={styles.coachPhoto}
+                      objectPosition="center 15%"
+                    />
+                  </div>
                   {c.bio && (
                     <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.45, color: 'var(--muted)', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                       {c.bio}

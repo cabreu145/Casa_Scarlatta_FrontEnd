@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
+import promo from './PromocionesSection.module.css'
+import { ListChecks, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2 } from 'lucide-react'
 import {
   createPackagePromotionApi,
   deletePackagePromotionApi,
@@ -42,25 +44,6 @@ function toLocalDatetimeInput(isoStr) {
   if (Number.isNaN(d.getTime())) return ''
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function ChannelTag({ label, active }) {
-  return (
-    <span
-      style={{
-        display: 'inline-block',
-        padding: '2px 8px',
-        borderRadius: 999,
-        fontSize: 10,
-        fontWeight: 600,
-        background: active ? 'rgba(194,107,122,0.25)' : 'rgba(255,255,255,0.06)',
-        color: active ? '#E8A4AD' : 'rgba(255,255,255,0.3)',
-        marginRight: 4,
-      }}
-    >
-      {label}
-    </span>
-  )
 }
 
 export default function PromocionesSection({ paquetes = [], useApiMode = false, isActive = false }) {
@@ -237,160 +220,117 @@ export default function PromocionesSection({ paquetes = [], useApiMode = false, 
 
   return (
     <div>
-      <div className={styles.sectionTopRow}>
-        <div className={styles.usersFilters} style={{ gap: 10 }}>
+      <div className={promo.toolbar}>
+        <label className={promo.buscador}>
+          <Search size={16} aria-hidden="true" />
           <input
-            className={styles.searchInput}
+            type="search"
             placeholder="Buscar promoción..."
+            aria-label="Buscar promoción"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           />
-          <select
-            className={styles.formSelect}
-            value={filterActive}
-            onChange={(e) => { setFilterActive(e.target.value); setPage(1) }}
-            style={{ minWidth: 140 }}
-          >
-            <option value="all">Todas</option>
-            <option value="active">Activas</option>
-            <option value="inactive">Inactivas</option>
-          </select>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className={`${styles.btn} ${styles.btnGhost}`} style={{ fontSize: 12 }} onClick={handleReleaseExpired}>
-            Liberar expiradas
-          </button>
-          <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={openCreate}>
-            + Nueva Promoción
-          </button>
-        </div>
+        </label>
+        <select
+          className={promo.select}
+          aria-label="Filtrar promociones"
+          value={filterActive}
+          onChange={(e) => { setFilterActive(e.target.value); setPage(1) }}
+        >
+          <option value="all">Todas</option>
+          <option value="active">Activas</option>
+          <option value="inactive">Inactivas</option>
+        </select>
+        <button type="button" className={promo.botonSecundario} onClick={handleReleaseExpired} title="Libera los lugares de promociones que se apartaron y no se pagaron">
+          <RotateCcw size={15} aria-hidden="true" /> Liberar expiradas
+        </button>
+        <button type="button" className={promo.botonPrincipal} onClick={openCreate}>
+          <Plus size={16} aria-hidden="true" /> Nueva promoción
+        </button>
       </div>
 
-      {error && <div style={{ padding: '8px 0', color: '#f87171' }}>{error}</div>}
-      {isLoading && <div style={{ padding: '8px 0', color: 'var(--text-muted, #A69A93)', fontSize: 14 }}>Cargando promociones...</div>}
+      {error && <div className={promo.aviso} role="alert">No pudimos cargar las promociones. {error}</div>}
+      {isLoading && <div className={promo.cargando}>Cargando promociones…</div>}
 
-      {!isLoading && items.length === 0 && (
-        <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-muted, #A69A93)', fontSize: 14 }}>
-          No hay promociones. Crea la primera con el botón de arriba.
+      {!isLoading && items.length === 0 && !error && (
+        <div className={promo.vacio}>
+          {search || filterActive !== 'all'
+            ? 'No hay promociones con ese filtro. Prueba con otra palabra o elige «Todas».'
+            : 'Aún no hay promociones. Crea la primera con «Nueva promoción».'}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
-        {items.map((promo) => (
-          <div
-            key={promo.id}
-            style={{
-              background: 'var(--neutral-card, #2C1A1E)',
-              border: '1px solid var(--neutral-border, #3C2A2E)',
-              borderRadius: 12,
-              padding: '16px 20px',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 16,
-            }}
-          >
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary, #E8E2DB)' }}>{promo.name}</span>
-                <span style={{
-                  padding: '2px 8px',
-                  borderRadius: 999,
-                  fontSize: 10,
-                  fontWeight: 700,
-                  background: promo.promotionType === 'buy_one_get_one' ? 'rgba(78,104,85,0.35)' : 'rgba(200,162,75,0.30)',
-                  color: promo.promotionType === 'buy_one_get_one' ? '#8EC89A' : '#F0CC7A',
-                }}>
-                  {promo.promotionType === 'buy_one_get_one' ? '2×1' : `${promo.discountPercent ?? '?'}% OFF`}
-                </span>
-                <span style={{
-                  padding: '2px 8px',
-                  borderRadius: 999,
-                  fontSize: 10,
-                  fontWeight: 600,
-                  background: promo.isActive ? 'rgba(34,197,94,0.18)' : 'rgba(239,68,68,0.18)',
-                  color: promo.isActive ? '#4ade80' : '#f87171',
-                }}>
-                  {promo.isActive ? 'Activa' : 'Inactiva'}
-                </span>
+      <div className={promo.grid}>
+        {items.map((p) => {
+          const esBogo = p.promotionType === 'buy_one_get_one'
+          const usados = p.usedCount ?? 0
+          return (
+            <article key={p.id} className={`${promo.card}${p.isActive ? '' : ' ' + promo.cardInactiva}`} aria-label={`Promoción ${p.name}`}>
+              <div className={promo.cabeza}>
+                <h3 className={promo.nombre}>{p.name}</h3>
+                <button type="button" className={promo.editar} onClick={() => openEdit(p)} aria-label={`Editar promoción ${p.name}`} title="Editar">
+                  <Pencil size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <div className={promo.codigo}>· {packageName(p.packageId)}</div>
+              {p.description && <p className={promo.descripcion}>{p.description}</p>}
+
+              <div className={promo.tags}>
+                <span className={promo.tag}>{esBogo ? '2×1' : 'Descuento %'}</span>
+                <span className={promo.tag}>Paquete</span>
               </div>
 
-              <div style={{ fontSize: 12, color: 'var(--text-muted, #A69A93)', marginBottom: 6 }}>
-                Paquete: <strong>{packageName(promo.packageId)}</strong>
-                {promo.bonusPackageId && <> · Bonus: <strong>{packageName(promo.bonusPackageId)}</strong></>}
+              <div className={promo.beneficio}>
+                {esBogo
+                  ? `Llévate ${packageName(p.bonusPackageId)} de regalo`
+                  : `${p.discountPercent ?? '?'}% de descuento`}
               </div>
 
-              <div style={{ fontSize: 12, color: 'var(--text-muted, #A69A93)', marginBottom: 6 }}>
-                {formatDate(promo.startsAt)} → {formatDate(promo.endsAt)}
-                {promo.usageLimit != null && (
-                  <> · <strong>{promo.usedCount ?? 0}/{promo.usageLimit}</strong> usos
-                  {promo.reservedCount > 0 ? ` (${promo.reservedCount} reservados)` : ''}</>
-                )}
+              <div className={promo.canales}>
+                {p.appliesOnline && <span className={promo.canal}>Online</span>}
+                {p.appliesAdmin && <span className={promo.canal}>Admin</span>}
+                {p.appliesPos && <span className={promo.canal}>POS</span>}
               </div>
 
-              <div>
-                <ChannelTag label="Online" active={promo.appliesOnline} />
-                <ChannelTag label="Admin" active={promo.appliesAdmin} />
-                <ChannelTag label="POS" active={promo.appliesPos} />
-              </div>
-
-              {promo.description && (
-                <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted, #A69A93)', fontStyle: 'italic' }}>
-                  {promo.description}
+              <div className={promo.pie}>
+                <div className={promo.pieFila}>
+                  <span className={promo.usos}>
+                    {p.usageLimit != null ? `${usados}/${p.usageLimit} usos` : `${usados} usos`}
+                    {p.reservedCount > 0 ? ` · ${p.reservedCount} apartados` : ''}
+                  </span>
+                  <span className={`${promo.estado} ${p.isActive ? promo.estadoActiva : promo.estadoInactiva}`}>
+                    {p.isActive ? 'Activa' : 'Inactiva'}
+                  </span>
                 </div>
-              )}
-            </div>
+                <div className={promo.fechas}>
+                  {p.startsAt ? `Desde ${formatDate(p.startsAt)}` : 'Sin fecha de inicio'} · Hasta {formatDate(p.endsAt)}
+                </div>
+              </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 120 }}>
-              <button
-                className={`${styles.btn} ${styles.btnGhost}`}
-                style={{ fontSize: 11, padding: '5px 10px' }}
-                onClick={() => openEdit(promo)}
-              >
-                Editar
-              </button>
-              <button
-                className={`${styles.btn} ${styles.btnGhost}`}
-                style={{ fontSize: 11, padding: '5px 10px' }}
-                onClick={() => handleToggleStatus(promo)}
-              >
-                {promo.isActive ? 'Desactivar' : 'Activar'}
-              </button>
-              <button
-                className={`${styles.btn} ${styles.btnGhost}`}
-                style={{ fontSize: 11, padding: '5px 10px' }}
-                onClick={() => openRedemptions(promo)}
-              >
-                Redenciones
-              </button>
-              <button
-                className={`${styles.btn}`}
-                style={{ fontSize: 11, padding: '5px 10px', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', background: 'transparent', borderRadius: 8 }}
-                onClick={() => handleDelete(promo)}
-              >
-                Eliminar
-              </button>
-            </div>
-          </div>
-        ))}
+              <div className={promo.acciones}>
+                <button type="button" className={promo.accion} onClick={() => handleToggleStatus(p)}>
+                  {p.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+                  {p.isActive ? 'Desactivar' : 'Reactivar'}
+                </button>
+                <button type="button" className={promo.accion} onClick={() => openRedemptions(p)}>
+                  <ListChecks size={16} aria-hidden="true" /> Ver redenciones
+                </button>
+                <button type="button" className={`${promo.accion} ${promo.accionPeligro}`} onClick={() => handleDelete(p)}>
+                  <Trash2 size={16} aria-hidden="true" /> Eliminar
+                </button>
+              </div>
+            </article>
+          )
+        })}
       </div>
 
       {totalPages > 1 && (
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 20 }}>
-          <button
-            className={`${styles.btn} ${styles.btnGhost}`}
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
+        <div className={promo.paginacion}>
+          <button type="button" className={promo.accion} disabled={page <= 1} onClick={() => setPage((pg) => Math.max(1, pg - 1))}>
             ← Anterior
           </button>
-          <span style={{ padding: '6px 12px', fontSize: 13 }}>
-            {page} / {totalPages}
-          </span>
-          <button
-            className={`${styles.btn} ${styles.btnGhost}`}
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-          >
+          <span>{page} / {totalPages}</span>
+          <button type="button" className={promo.accion} disabled={page >= totalPages} onClick={() => setPage((pg) => pg + 1)}>
             Siguiente →
           </button>
         </div>

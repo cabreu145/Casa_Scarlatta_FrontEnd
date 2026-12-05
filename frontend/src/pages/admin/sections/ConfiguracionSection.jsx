@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useConfiguracionStore, CONFIG_DEFAULTS } from '@/stores/configuracionStore'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
@@ -13,6 +14,8 @@ import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
 import { isVideoMediaUrl } from '@/adapters/siteConfigurationAdapter'
 import SiteConfigurationSection from './SiteConfigurationSection'
 import { uploadCloudinaryMediaApi } from '@/services/cloudinaryUploadService'
+import { getStudioConfigApi, STUDIO_DEFAULTS, updateStudioConfigApi } from '@/services/studioConfigApiService'
+import MensajesWhatsAppTab from '@/features/recordatorios/MensajesWhatsAppTab'
 
 // ── Compresión de imagen vía canvas (max 1920px, JPEG 0.82) ──────────────────
 function compressImage(file, maxWidth = 1920, quality = 0.82) {
@@ -40,15 +43,22 @@ function compressImage(file, maxWidth = 1920, quality = 0.82) {
   })
 }
 
+// Organizada como Barberclub: todo lo que se ve en la página pública vive en «Sitio web» (con sub-pestañas);
+// las reglas del estudio, los mensajes, el correo y los permisos van aparte.
 const TABS = [
-  { id: 'sitio', label: 'Sitio web' },
+  { id: 'sitio', label: 'Sitio web', detalle: 'Fotos, textos, contacto y páginas' },
+  { id: 'reservas', label: 'Reservas y cortesías', detalle: 'Cancelaciones, lista de espera, cortesías' },
+  { id: 'estudio', label: 'Estudio', detalle: 'Nombre y ciudad para PDFs' },
+  { id: 'mensajes', label: 'Mensajes', detalle: 'Plantillas de WhatsApp' },
+  { id: 'correo', label: 'Correo', detalle: 'Envío de correos automáticos' },
+  { id: 'roles', label: 'Roles y permisos', detalle: 'Qué puede hacer cada usuario' },
+]
+
+const SITE_SUBTABS = [
+  { id: 'imagenes', label: 'Inicio y fotos' },
+  { id: 'textos', label: 'Nosotros' },
   { id: 'contacto', label: 'Contacto' },
-  { id: 'textos', label: 'Textos' },
-  { id: 'imagenes', label: 'Imagenes' },
-  { id: 'reservas', label: 'Reservas' },
-  { id: 'estudio', label: 'Estudio' },
-  { id: 'correo', label: 'Correo' },
-  { id: 'roles', label: 'Roles y permisos' },
+  { id: 'paginas', label: 'Clases, footer y términos' },
 ]
 
 // ── Estilos compartidos ───────────────────────────────────────────────────────
@@ -611,45 +621,91 @@ function TabImagenes({ cfg, actualizar, uploadMedia, apiMode, canEdit = true }) 
   )
 }
 
-// ── TAB 4: Reservas ───────────────────────────────────────────────────────────
-function TabReservas({ cfg, actualizar, canEdit = true }) {
-  const [form, setForm] = useState({
-    horasCancelacion: cfg.get('horasCancelacion'),
-    maxListaEspera:   cfg.get('maxListaEspera'),
+// ── Reservas y cortesías (se guardan en el servidor) ─────────────────────────
+function NumeroConUnidad({ id, value, onChange, min, max, unidad }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <input
+        id={id}
+        type="number" min={min} max={max}
+        value={value}
+        onChange={onChange}
+        className={styles.formInput}
+        style={{ width: 110, minHeight: 44 }}
+      />
+      <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>{unidad}</span>
+    </div>
+  )
+}
+
+function TabReservas({ store, canEdit = true }) {
+  const queryClient = useQueryClient()
+  const configQuery = useQuery({ queryKey: ['studioConfig'], queryFn: getStudioConfigApi, staleTime: 60_000 })
+  const [form, setForm] = useState(null)
+  const valores = form ?? configQuery.data ?? null
+  const guardarMutation = useMutation({
+    mutationFn: updateStudioConfigApi,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['studioConfig'], data)
+      // La app de clientes lee estas reglas del almacenamiento local: se mantiene igual que el servidor.
+      store.actualizar({ horasCancelacion: data.horasCancelacion, maxListaEspera: data.maxListaEspera })
+      setForm(null)
+    },
   })
-  const [guardando, setGuardando] = useState(false)
+
+  const cambiar = (campo) => (event) => setForm((actual) => ({ ...(actual ?? configQuery.data ?? STUDIO_DEFAULTS), [campo]: event.target.value }))
+
+  async function guardar(cambios, mensaje) {
+    try {
+      await guardarMutation.mutateAsync(cambios)
+      toast.success(mensaje)
+      return true
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo guardar la configuración. Intenta de nuevo.')
+      return false
+    }
+  }
 
   async function handleGuardar(e) {
     e.preventDefault()
-    const horas    = Number(form.horasCancelacion)
-    const maxEspera = Number(form.maxListaEspera)
-    if (isNaN(horas) || horas < 1 || horas > 72) {
-      toast.error('El límite de cancelación debe estar entre 1 y 72 horas')
+    const horas = Number(valores.horasCancelacion)
+    const maxEspera = Number(valores.maxListaEspera)
+    const cortesias = Number(valores.cortesiasCoachMes)
+    if (!Number.isInteger(horas) || horas < 1 || horas > 72) {
+      toast.error('El límite de cancelación debe ser un número entero entre 1 y 72 horas.')
       return
     }
-    if (isNaN(maxEspera) || maxEspera < 0 || maxEspera > 50) {
-      toast.error('El máximo de lista de espera debe estar entre 0 y 50')
+    if (!Number.isInteger(maxEspera) || maxEspera < 0 || maxEspera > 50) {
+      toast.error('La lista de espera debe ser un número entero entre 0 y 50.')
       return
     }
-    await persistConfiguration({
-      actualizar,
-      setGuardando,
-      successMessage: 'Configuración de reservas guardada',
-      payload: { horasCancelacion: horas, maxListaEspera: maxEspera },
-    })
+    if (!Number.isInteger(cortesias) || cortesias < 0 || cortesias > 100) {
+      toast.error('Las cortesías por coach deben ser un número entero entre 0 y 100.')
+      return
+    }
+    await guardar(
+      { horasCancelacion: horas, maxListaEspera: maxEspera, cortesiasCoachMes: cortesias },
+      'Reglas de reservas y cortesías guardadas',
+    )
   }
 
   async function handleRestaurar() {
-    if (!window.confirm('¿Restaurar la configuración de reservas a los valores predeterminados?')) return
-    const keys = ['horasCancelacion', 'maxListaEspera']
-    const defaults = Object.fromEntries(keys.map(k => [k, CONFIG_DEFAULTS[k]]))
-    const saved = await persistConfiguration({
-      actualizar,
-      payload: defaults,
-      setGuardando,
-      successMessage: 'Reservas restauradas',
-    })
-    if (saved) setForm(defaults)
+    if (!window.confirm('¿Regresar reservas y cortesías a los valores predeterminados?')) return
+    await guardar({ ...STUDIO_DEFAULTS }, 'Valores predeterminados restaurados')
+  }
+
+  if (configQuery.isLoading) return <div style={panel}>Cargando reglas del estudio…</div>
+  if (configQuery.isError || !valores) {
+    return (
+      <div style={{ ...panel, borderColor: 'rgba(245,158,11,0.45)' }}>
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
+          No se pudieron cargar las reglas del estudio. Revisa tu conexión e intenta de nuevo.
+        </p>
+        <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} style={{ minHeight: 44 }} onClick={() => configQuery.refetch()}>
+          Reintentar
+        </button>
+      </div>
+    )
   }
 
   return (
@@ -658,43 +714,32 @@ function TabReservas({ cfg, actualizar, canEdit = true }) {
         <div style={sectionTitle}>🗓️ Reservas y cancelaciones</div>
         <div style={grid2}>
           <div>
-            <label style={label}>Límite de cancelación (horas)</label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <input
-                type="number" min={1} max={72}
-                value={form.horasCancelacion}
-                onChange={e => setForm(f => ({ ...f, horasCancelacion: e.target.value }))}
-                className={styles.formInput}
-                style={{ width: 100 }}
-              />
-              <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>horas antes de la clase</span>
-            </div>
-            <p style={hint}>
-              El cliente NO podrá cancelar si faltan menos de estas horas.
-              Valor actual: <strong>{cfg.get('horasCancelacion')}h</strong>. Default: {CONFIG_DEFAULTS.horasCancelacion}h.
-             
-            </p>
+            <label style={label} htmlFor="cfg-horas-cancelacion">Límite para cancelar</label>
+            <NumeroConUnidad id="cfg-horas-cancelacion" value={valores.horasCancelacion} onChange={cambiar('horasCancelacion')} min={1} max={72} unidad="horas antes de la clase" />
+            <p style={hint}>Si faltan menos horas, el cliente ya no puede cancelar. Predeterminado: {STUDIO_DEFAULTS.horasCancelacion} h.</p>
           </div>
           <div>
-            <label style={label}>Máximo en lista de espera por clase</label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <input
-                type="number" min={0} max={50}
-                value={form.maxListaEspera}
-                onChange={e => setForm(f => ({ ...f, maxListaEspera: e.target.value }))}
-                className={styles.formInput}
-                style={{ width: 100 }}
-              />
-              <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>personas (0 = sin límite)</span>
-            </div>
-            <p style={hint}>Default: {CONFIG_DEFAULTS.maxListaEspera}. </p>
+            <label style={label} htmlFor="cfg-lista-espera">Lista de espera por clase</label>
+            <NumeroConUnidad id="cfg-lista-espera" value={valores.maxListaEspera} onChange={cambiar('maxListaEspera')} min={0} max={50} unidad="personas (0 = sin límite)" />
+            <p style={hint}>Cuando alguien cancela, el lugar pasa al primero de la lista y le llega un correo. Predeterminado: {STUDIO_DEFAULTS.maxListaEspera}.</p>
           </div>
         </div>
-        <div style={{ marginTop: 20, padding: '10px 14px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(59,130,246,0.8)', lineHeight: 1.6 }}>
-          ℹ️ Cuando un cliente cancela, el lugar se asigna automáticamente al primero en la lista de espera y recibe un correo de notificación.
+      </div>
+
+      <div style={panel}>
+        <div style={sectionTitle}>🎁 Cortesías de coaches</div>
+        <div style={grid2}>
+          <div>
+            <label style={label} htmlFor="cfg-cortesias-coach">Cortesías que cada coach puede dar al mes</label>
+            <NumeroConUnidad id="cfg-cortesias-coach" value={valores.cortesiasCoachMes} onChange={cambiar('cortesiasCoachMes')} min={0} max={100} unidad="por coach (0 = no pueden dar)" />
+            <p style={hint}>
+              El coach las da desde su perfil, solo en sus propias clases (por ejemplo, cuando no hay recepción).
+              No cuentan para su pago y quedan en Actividad. Predeterminado: {STUDIO_DEFAULTS.cortesiasCoachMes}.
+            </p>
+          </div>
         </div>
       </div>
-      <BotonesGuardar guardando={guardando} onRestaurar={handleRestaurar} canEdit={canEdit} />
+      <BotonesGuardar guardando={guardarMutation.isPending} onRestaurar={handleRestaurar} canEdit={canEdit} />
     </form>
   )
 }
@@ -757,7 +802,8 @@ export default function ConfiguracionSection({ currentUser = null }) {
   const siteConfiguration = useEffectiveSiteConfiguration()
   const updateSiteConfiguration = useUpdateSiteConfigurationMutation()
   const uploadSiteMedia = useUploadSiteConfigurationMediaMutation()
-  const [tabActivo, setTabActivo] = useState('contacto')
+  const [tabActivo, setTabActivo] = useState('sitio')
+  const [subTabSitio, setSubTabSitio] = useState('imagenes')
   const canReadSettings = hasPermission(currentUser, 'settings.read') || !currentUser
   const canUpdateSettings = hasPermission(currentUser, 'settings.update') || !currentUser
   const canReadEmailConfig = hasAnyPermission(currentUser, ['email_config.read', 'email_outbox.read']) || !currentUser
@@ -786,16 +832,6 @@ export default function ConfiguracionSection({ currentUser = null }) {
     return changes
   }, [canUpdateSettings, siteConfiguration.apiMode, store, updateSiteConfiguration])
 
-  const actualizarLegacy = useCallback(async (changes) => {
-    if (!canUpdateSettings) {
-      const error = new Error('No tienes permisos para modificar la configuración.')
-      error.code = 'FORBIDDEN'
-      throw error
-    }
-    store.actualizar(changes)
-    return changes
-  }, [canUpdateSettings, store])
-
   const uploadMedia = useCallback(
     async ({ field, file }) => {
       if (!file) return null
@@ -822,47 +858,82 @@ export default function ConfiguracionSection({ currentUser = null }) {
     [siteConfiguration.apiMode, uploadSiteMedia]
   )
 
-  const siteTabActive = ['sitio', 'contacto', 'textos', 'imagenes', 'estudio'].includes(tabActivo)
+  const siteTabActive = ['sitio', 'estudio'].includes(tabActivo)
 
-  const tabStyle = (id) => ({
+  const tabStyle = (activo) => ({
+    minHeight:    44,
     padding:      '8px 16px',
-    borderRadius: 8,
-    border:       tabActivo === id ? 'none' : '1px solid var(--neutral-border)',
-    background:   tabActivo === id ? '#7B1E22' : 'transparent',
-    color:        tabActivo === id ? '#fff' : 'var(--text-muted)',
+    borderRadius: 10,
+    border:       activo ? '1px solid #7B1E22' : '1px solid var(--neutral-border)',
+    background:   activo ? '#7B1E22' : 'transparent',
+    color:        activo ? '#fff' : 'var(--text-secondary)',
     fontFamily:   'var(--font-body)',
-    fontSize:     13,
-    fontWeight:   tabActivo === id ? 600 : 400,
+    fontSize:     14,
+    fontWeight:   600,
     cursor:       'pointer',
+    textAlign:    'left',
     transition:   'all 0.15s',
   })
+  const tabActual = visibleTabs.find((t) => t.id === tabActivo)
 
   return (
     <div>
-      {/* Pestañas */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 24 }}>
+      {/* Pestañas principales */}
+      <div role="tablist" aria-label="Configuración" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         {visibleTabs.map(t => (
-          <button key={t.id} style={tabStyle(t.id)} onClick={() => setTabActivo(t.id)}>
+          <button key={t.id} type="button" role="tab" aria-selected={tabActivo === t.id} style={tabStyle(tabActivo === t.id)} onClick={() => setTabActivo(t.id)}>
             {t.label}
           </button>
         ))}
       </div>
+      {tabActual?.detalle && (
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)', margin: '0 0 20px' }}>{tabActual.detalle}</p>
+      )}
 
-      {/* Contenido del tab activo */}
+      {/* Sub-pestañas de Sitio web */}
+      {tabActivo === 'sitio' && (
+        <div role="tablist" aria-label="Sitio web" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 18, paddingBottom: 12, borderBottom: '1px solid var(--neutral-border)' }}>
+          {SITE_SUBTABS.map((t) => {
+            const activo = subTabSitio === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={activo}
+                onClick={() => setSubTabSitio(t.id)}
+                style={{
+                  minHeight: 44,
+                  padding: '6px 14px',
+                  borderRadius: 999,
+                  border: `1px solid ${activo ? '#7B1E22' : 'transparent'}`,
+                  background: activo ? 'rgba(123,30,34,0.18)' : 'rgba(255,255,255,0.03)',
+                  color: activo ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  fontFamily: 'var(--font-body)',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {t.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Contenido */}
       {siteTabActive && siteConfiguration.apiMode && siteConfiguration.isLoading && (
-        <div style={panel}>Cargando configuración del sitio...</div>
+        <div style={panel}>Cargando configuración del sitio…</div>
       )}
       {siteTabActive && siteConfiguration.apiMode && siteConfiguration.isError && (
         <div style={{ ...panel, borderColor: 'rgba(245,158,11,0.45)', color: 'var(--text-secondary)' }}>
-          No se pudo cargar la configuración del backend. Se muestra fallback local temporal; guardar volverá a intentar contra API.
+          No se pudo cargar la configuración del sitio desde el servidor. Se muestra una copia local; al guardar se vuelve a intentar.
         </div>
       )}
       {(!siteTabActive || !siteConfiguration.apiMode || !siteConfiguration.isLoading) && (
         <>
-          {tabActivo === 'sitio' && <SiteConfigurationSection currentUser={currentUser} />}
-          {tabActivo === 'contacto' && <TabContacto cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
-          {tabActivo === 'textos'   && <TabTextos cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
-          {tabActivo === 'imagenes' && (
+          {tabActivo === 'sitio' && subTabSitio === 'imagenes' && (
             <TabImagenes
               cfg={siteConfiguration}
               actualizar={actualizarSite}
@@ -871,10 +942,14 @@ export default function ConfiguracionSection({ currentUser = null }) {
               canEdit={canUpdateSettings}
             />
           )}
-          {tabActivo === 'reservas' && <TabReservas cfg={store} actualizar={actualizarLegacy} canEdit={canUpdateSettings} />}
-          {tabActivo === 'estudio'  && <TabEstudio cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
+          {tabActivo === 'sitio' && subTabSitio === 'textos' && <TabTextos cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
+          {tabActivo === 'sitio' && subTabSitio === 'contacto' && <TabContacto cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
+          {tabActivo === 'sitio' && subTabSitio === 'paginas' && <SiteConfigurationSection currentUser={currentUser} />}
+          {tabActivo === 'estudio' && <TabEstudio cfg={siteConfiguration} actualizar={actualizarSite} canEdit={canUpdateSettings} />}
         </>
       )}
+      {tabActivo === 'reservas' && <TabReservas store={store} canEdit={canUpdateSettings} />}
+      {tabActivo === 'mensajes' && <MensajesWhatsAppTab />}
       {tabActivo === 'correo'   && <ConfiguracionCorreoSection />}
       {tabActivo === 'roles'    && <RolesPermissionsSection currentUser={currentUser} />}
     </div>

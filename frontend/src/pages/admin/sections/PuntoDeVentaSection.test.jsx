@@ -4,6 +4,13 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import PuntoDeVentaSection from './PuntoDeVentaSection'
 
+// El cliente se elige en un menú propio (botón «Selecciona cliente» → lista con buscador), no en un <select>.
+async function elegirCliente(user, nombre) {
+  await user.click(screen.getByRole('button', { name: /Selecciona cliente/i }))
+  const lista = screen.getByPlaceholderText('Buscar cliente...').parentElement.parentElement
+  await user.click(within(lista).getByText(nombre))
+}
+
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 const mutateAsync = vi.fn()
@@ -134,7 +141,7 @@ vi.mock('@/hooks/useApiQueries', () => ({
   }),
 }))
 
-function Harness() {
+function Harness({ onIrInventario } = {}) {
   const [cart, setCart] = useState([])
   const [posFilter, setPosFilter] = useState('Todos')
   const [prodModal, setProdModal] = useState(null)
@@ -190,6 +197,7 @@ function Harness() {
       handleCobrar={vi.fn()}
       handleSaveProducto={vi.fn()}
       handleEliminarProducto={vi.fn()}
+      onIrInventario={onIrInventario}
     />
   )
 }
@@ -247,8 +255,7 @@ describe('PuntoDeVentaSection', () => {
     expect(screen.getByText('Total a cobrar')).toBeInTheDocument()
     expect(screen.queryByText(/IVA 16%/i)).not.toBeInTheDocument()
 
-    const buyerSelect = screen.getByText('Selecciona cliente', { selector: 'option' }).closest('select')
-    await user.selectOptions(buyerSelect, '1')
+    await elegirCliente(user, 'Cliente Demo')
     await user.click(screen.getByRole('button', { name: /Mensual 12/i }))
 
     await user.click(screen.getByRole('button', { name: /Cobrar/i }))
@@ -289,7 +296,6 @@ describe('PuntoDeVentaSection', () => {
   test('producto inactivo queda deshabilitado', async () => {
     render(<Harness />)
 
-    await userEvent.setup().selectOptions(screen.getAllByRole('combobox')[0], 'all')
     expect(screen.getByRole('button', { name: /Inactivo/i })).toBeDisabled()
   })
 
@@ -320,8 +326,7 @@ describe('PuntoDeVentaSection', () => {
     const user = userEvent.setup()
     render(<Harness />)
 
-    const buyerSelect = screen.getByText('Selecciona cliente', { selector: 'option' }).closest('select')
-    await user.selectOptions(buyerSelect, '1')
+    await elegirCliente(user, 'Cliente Demo')
     await user.click(screen.getByRole('button', { name: /Mensual 12/i }))
     await user.click(screen.getByRole('button', { name: /Cobrar/i }))
 
@@ -330,50 +335,17 @@ describe('PuntoDeVentaSection', () => {
     })
   })
 
-  test('abre modal de categoria', async () => {
+  test('el catálogo se administra en Inventario: POS solo vende y lleva ahí', async () => {
     const user = userEvent.setup()
     currentPermissions = ['pos.read', 'pos.sell', 'pos.products.manage', 'pos.categories.manage']
-    render(<Harness />)
+    const irInventario = vi.fn()
+    render(<Harness onIrInventario={irInventario} />)
 
-    await user.click(screen.getByRole('button', { name: /Nueva categor/i }))
-    const dialog = screen.getByRole('dialog', { name: /Nueva categor/i })
-    expect(dialog).toBeInTheDocument()
-    expect(within(dialog).getByText('Nombre')).toBeInTheDocument()
-    expect(within(dialog).getByText('Estado')).toBeInTheDocument()
-    expect(within(dialog).getByText('Descripción')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /Cancelar/i })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /Guardar/i })).toBeInTheDocument()
-  })
-
-  test('editar, activar o desactivar y eliminar categoria usan las mutations correctas', async () => {
-    const user = userEvent.setup()
-    currentPermissions = ['pos.read', 'pos.sell', 'pos.products.manage', 'pos.categories.manage']
-    render(<Harness />)
-
-    await user.click(screen.getByRole('button', { name: /Editar/i }))
-    const dialog = screen.getByRole('dialog', { name: /Editar categor/i })
-    const nameInput = within(dialog).getByPlaceholderText(/Accesorios/i)
-    await user.clear(nameInput)
-    await user.type(nameInput, 'Accesorios premium')
-    await user.selectOptions(within(dialog).getByRole('combobox'), 'inactive')
-    await user.click(within(dialog).getByRole('button', { name: /Guardar/i }))
-
-    expect(updateCategoryMutateAsync).toHaveBeenCalledWith({
-      id: 1,
-      payload: {
-        name: 'Accesorios premium',
-        description: 'Categoría general',
-        isActive: false,
-      },
-    })
-
-    await user.click(screen.getByRole('button', { name: /Inactivar/i }))
-    expect(updateCategoryStatusMutateAsync).toHaveBeenCalledWith({
-      id: 1,
-      status: false,
-    })
-
-    await user.click(screen.getByRole('button', { name: /Eliminar/i }))
-    expect(deleteCategoryMutateAsync).toHaveBeenCalledWith(1)
+    expect(screen.queryByRole('button', { name: /Nueva categor/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Nuevo producto/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Categorías POS')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Toalla/i })).toHaveTextContent('Quedan 5')
+    await user.click(screen.getByRole('button', { name: /Ve a Inventario/i }))
+    expect(irInventario).toHaveBeenCalled()
   })
 })

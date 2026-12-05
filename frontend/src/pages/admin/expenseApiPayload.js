@@ -22,6 +22,7 @@ export function buildExpenseApiPayload(form = {}) {
   const amountMxn = normalizeAmount(form.amountMxn ?? form.amount_mxn ?? form.amount ?? form.monto)
   const paymentMethod = normalizePaymentMethod(form.paymentMethod ?? form.payment_method ?? form.metodoPago ?? form.metodo_pago)
   const notes = normalizeString(form.notes ?? form.notas)
+  const fromCashDrawer = form.fromCashDrawer ?? form.from_cash_drawer
 
   return {
     expense_date: expenseDate || null,
@@ -30,7 +31,44 @@ export function buildExpenseApiPayload(form = {}) {
     amount_mxn: amountMxn,
     payment_method: paymentMethod,
     ...(notes ? { notes } : {}),
+    ...(typeof fromCashDrawer === 'boolean' ? { fromCashDrawer } : {}),
   }
+}
+
+// Categorías que nunca salen del cajón: siempre son gastos administrativos (igual que en el servidor).
+export const OUTSIDE_CASH_CATEGORIES = new Set(['nomina', 'sueldos', 'pago_coaches', 'pago_recepcion'])
+
+export function normalizeCategoryKey(value) {
+  return normalizeString(value)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s-]+/g, '_')
+}
+
+export function isOutsideCashCategory(value) {
+  return OUTSIDE_CASH_CATEGORIES.has(normalizeCategoryKey(value))
+}
+
+export const EXPENSE_CATEGORY_LABELS = {
+  renta: 'Renta',
+  nomina: 'Nómina',
+  sueldos: 'Sueldos',
+  insumos: 'Insumos',
+  mantenimiento: 'Mantenimiento',
+  limpieza: 'Limpieza',
+  marketing: 'Marketing',
+  servicios: 'Servicios',
+  otros: 'Otros',
+  pago_coaches: 'Pago a coaches',
+  pago_recepcion: 'Pago a recepción',
+}
+
+export function expenseCategoryLabel(value) {
+  const key = normalizeCategoryKey(value)
+  if (EXPENSE_CATEGORY_LABELS[key]) return EXPENSE_CATEGORY_LABELS[key]
+  const raw = normalizeString(value)
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '—'
 }
 
 export function validateExpenseApiPayload(payload = {}) {
@@ -55,6 +93,9 @@ export const EXPENSE_CATEGORY_OPTIONS = [
   'servicios',
   'otros',
 ]
+
+// Solo se generan desde «Pago al equipo»; se muestran en filtros pero no en el formulario.
+export const TEAM_PAYMENT_CATEGORIES = ['pago_coaches', 'pago_recepcion']
 
 export const EXPENSE_PAYMENT_METHODS = [
   { value: 'cash', label: 'Efectivo' },

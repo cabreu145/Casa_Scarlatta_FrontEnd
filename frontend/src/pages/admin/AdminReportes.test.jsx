@@ -192,6 +192,7 @@ describe('AdminReportes API mode', () => {
     expect(screen.getAllByText('Reporte de paquetes').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Reporte POS').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Reporte de coaches').length).toBeGreaterThan(0)
+    // La tarjeta de exportación «Pago de coaches» sigue en Reportes; el pago se registra en «Pago al equipo».
     expect(screen.getAllByText('Pago de coaches').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Top clases').length).toBeGreaterThan(0)
     expect(screen.getAllByText(/Ocupaci.+disciplina/i).length).toBeGreaterThan(0)
@@ -199,7 +200,6 @@ describe('AdminReportes API mode', () => {
     expect(screen.getAllByText('$10,000.00')).toHaveLength(2)
     expect(screen.getAllByText('Coach Demo').length).toBeGreaterThan(0)
     expect(screen.getByText('Mensual 12')).toBeInTheDocument()
-    expect(screen.getByText('Hay clases sin tarifa configurada en el tabulador.')).toBeInTheDocument()
     expect(screen.getByText('Tabulador de pagos por clase')).toBeInTheDocument()
     expect(screen.getByText('Mercado Pago')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'CSV' }).length).toBeGreaterThan(0)

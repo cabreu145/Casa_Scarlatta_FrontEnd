@@ -590,15 +590,56 @@ function construirHTML({ tipo, titulo, datos, periodo, landscape = false, siteIn
 /**
  * Abre el reporte en una nueva pestaña lista para imprimir / guardar como PDF.
  */
-export function abrirReportePDF({ tipo, titulo, datos, periodo = '', landscape = false, siteInfo = {} }) {
-  const html = construirHTML({ tipo, titulo, datos, periodo, landscape, siteInfo })
-  const win  = window.open('', '_blank')
+export const MENSAJE_VENTANA_BLOQUEADA = 'El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes para este sitio y vuelve a intentarlo.'
+
+/**
+ * Abre la ventana del PDF dentro del clic (antes de cualquier await) para que el navegador no la bloquee,
+ * con un esqueleto de carga. Devuelve null si el navegador la bloqueó.
+ */
+export function abrirVentanaPDF(titulo = 'Preparando PDF…') {
+  const win = window.open('', '_blank')
+  if (!win) return null
+  try {
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${escPdf(titulo)}</title>
+<style>body{font-family:system-ui,sans-serif;background:#FDFAF8;color:#7A5C58;margin:0;padding:32px}
+.sk{background:linear-gradient(90deg,#F5EDE8 25%,#EADCD3 50%,#F5EDE8 75%);background-size:200% 100%;animation:s 1.2s infinite;border-radius:8px;margin-bottom:14px}
+@keyframes s{0%{background-position:200% 0}100%{background-position:-200% 0}}</style></head>
+<body><p style="font-size:14px">Preparando tu PDF…</p><div class="sk" style="height:56px"></div><div class="sk" style="height:120px"></div><div class="sk" style="height:220px"></div></body></html>`)
+    win.document.close()
+  } catch { /* la ventana sigue abierta aunque no se pueda pintar el esqueleto */ }
+  return win
+}
+
+/** Cierra la ventana del PDF si algo falló antes de llenarla. */
+export function cerrarVentanaPDF(win) {
+  try { if (win && !win.closed) win.close() } catch { /* nada */ }
+}
+
+function escribirEnVentana(html, ventana) {
+  const win = ventana && !ventana.closed ? ventana : window.open('', '_blank')
   if (!win) {
-    alert('El navegador bloqueó la ventana emergente. Permite pop-ups para este sitio.')
-    return
+    alert(MENSAJE_VENTANA_BLOQUEADA)
+    return false
   }
+  win.document.open()
   win.document.write(html)
   win.document.close()
+  return true
+}
+
+export function abrirReportePDF({ tipo, titulo, datos, periodo = '', landscape = false, siteInfo = {}, ventana = null }) {
+  const html = construirHTML({ tipo, titulo, datos, periodo, landscape, siteInfo })
+  return escribirEnVentana(html, ventana)
+}
+
+function escPdf(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+}
+
+export function fmtMoneySigno(v) {
+  const n = Math.round(Number(v ?? 0) * 100) / 100
+  const abs = Math.abs(Number.isFinite(n) ? n : 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return n < 0 ? `−$${abs}` : `$${abs}`
 }
 
 function fmtMoney(v) {
@@ -689,10 +730,12 @@ function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
     ).join('')
 
     const conteo = (counted !== null && counted !== undefined) ? [
+      Number(c.cashEntriesMxn ?? 0) > 0 ? { l: 'Entradas de efectivo', v: '+' + fmtMoney(c.cashEntriesMxn) } : null,
+      Number(c.cashWithdrawalsMxn ?? 0) > 0 ? { l: 'Retiros de efectivo', v: '−' + fmtMoney(c.cashWithdrawalsMxn) } : null,
       { l: 'Efectivo esperado', v: fmtMoney(c.expectedCashMxn) },
       { l: 'Efectivo contado',  v: fmtMoney(counted) },
       { l: 'Diferencia',        v: fmtMoney(diff), color: diff >= 0 ? '#15803D' : '#DC2626', bold: true },
-    ].map(({ l, v, color, bold }) =>
+    ].filter(Boolean).map(({ l, v, color, bold }) =>
       `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:${bold ? 700 : 500};color:${color || '#2C1810'};text-align:right">${v}</td></tr>`
     ).join('') : ''
 
@@ -705,7 +748,7 @@ function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
           </tr></thead>
           <tbody>
             ${c.sales.map((s, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
-              ${[s.folio, s.customerName || s.customerEmail || 'Venta mostrador', productosVenta(s), cantidadVenta(s), metodoPago(s.paymentMethod), fmtMoney(s.subtotalMxn), fmtMoney(s.taxMxn), fmtMoney(s.totalMxn), fmtDateTime(s.createdAt)]
+              ${[s.folio, s.customerName || s.customerEmail || 'Mostrador (sin cliente)', productosVenta(s), cantidadVenta(s), metodoPago(s.paymentMethod), fmtMoney(s.subtotalMxn), fmtMoney(s.taxMxn), fmtMoney(s.totalMxn), fmtDateTime(s.createdAt)]
                 .map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${v}</td>`).join('')}
             </tr>`).join('')}
           </tbody>
@@ -727,6 +770,47 @@ function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
           </tbody>
         </table>
       </div>` : ''
+
+    const tablaSimple = (tituloTabla, headers, rows) => `
+      <div style="margin-top:12px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${tituloTabla}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+          <thead><tr style="background:#7B1E22">
+            ${headers.map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${rows.map((r, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${r.map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${escPdf(v)}</td>`).join('')}
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`
+
+    const movimientos = Array.isArray(c.movements) ? c.movements : []
+    const movementsHTML = movimientos.length > 0 ? tablaSimple(
+      `Retiros y entradas de efectivo (${movimientos.length})`,
+      ['Tipo', 'Motivo', 'Monto', 'Registró', 'Fecha', 'Estado'],
+      movimientos.map((m) => [
+        m.movementType === 'entry' ? 'Entrada' : 'Retiro',
+        m.reason || '—',
+        (m.movementType === 'entry' ? '+' : '−') + fmtMoney(m.amountMxn),
+        m.createdByName || '—',
+        fmtDateTime(m.createdAt),
+        m.isCancelled ? `Cancelado${m.cancelReason ? ': ' + m.cancelReason : ''}` : 'Vigente',
+      ]),
+    ) : ''
+
+    const pagosEnLinea = Array.isArray(c.onlinePayments) ? c.onlinePayments : []
+    const onlineHTML = pagosEnLinea.length > 0 ? tablaSimple(
+      `Pagos en línea del turno (${pagosEnLinea.length}) · ${fmtMoney(c.onlinePaymentsTotalMxn)} · no entran a la caja`,
+      ['Cliente', 'Concepto', 'Monto', 'Fecha'],
+      pagosEnLinea.map((p) => [
+        p.clientName || '—',
+        p.concept || '—',
+        fmtMoney(p.amountMxn),
+        fmtDateTime(p.approvedAt),
+      ]),
+    ) : ''
 
     return `
     <div style="border:1px solid #E8D5CB;border-radius:8px;padding:18px 20px;margin-bottom:20px;page-break-inside:avoid;break-inside:avoid">
@@ -764,6 +848,8 @@ function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
       </div>
       ${salesHTML}
       ${expensesHTML}
+      ${movementsHTML}
+      ${onlineHTML}
     </div>`
   }).join('')
 
@@ -817,15 +903,9 @@ function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
 </html>`
 }
 
-export function abrirCortesDetalladoPDF({ titulo, cortes, periodo = '', siteInfo = {} }) {
+export function abrirCortesDetalladoPDF({ titulo, cortes, periodo = '', siteInfo = {}, ventana = null }) {
   const html = buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo })
-  const win  = window.open('', '_blank')
-  if (!win) {
-    alert('El navegador bloqueó la ventana emergente. Permite pop-ups para este sitio.')
-    return
-  }
-  win.document.write(html)
-  win.document.close()
+  return escribirEnVentana(html, ventana)
 }
 
 function estatusColor(estatus) {
@@ -1045,6 +1125,12 @@ function buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, period
     .page { background: white; max-width: 900px; margin: 0 auto; padding: 44px 52px; border-radius: 4px; box-shadow: 0 4px 40px rgba(44,24,16,0.15); }
     ${CSS_SHARED}
     .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .metodos { margin-bottom: 20px; border: 1px solid #E8D5CB; border-radius: 8px; padding: 12px 16px; }
+    .metodos-titulo { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #7A5C58; margin-bottom: 6px; }
+    .metodos table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .metodos td { padding: 5px 0; border-bottom: 1px solid #F0E4DC; }
+    .metodos td:last-child { text-align: right; font-weight: 600; }
+    .metodos tr.total td { border-bottom: none; font-weight: 700; color: #7B1E22; }
     .section-break { page-break-before: always; break-before: page; }
     @media print {
       body { background: white; padding: 0; }
@@ -1065,6 +1151,7 @@ function buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, period
       </div>
     </div>
     <div class="stats-grid">${statsHTML}</div>
+    ${buildDesgloseMetodosHTML(s.paymentMethods)}
     ${buildFinancialResumenTable(finance?.itemSummary)}
     <div class="section-break"></div>
     ${buildFinancialDetailTable(transactionRows, s)}
@@ -1081,15 +1168,33 @@ function buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, period
 </html>`
 }
 
-export function abrirFinancieroDetalladoPDF({ titulo, finance, transactionRows, periodo = '', siteInfo = {} }) {
+export function abrirFinancieroDetalladoPDF({ titulo, finance, transactionRows, periodo = '', siteInfo = {}, ventana = null }) {
   const html = buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, periodo, siteInfo })
-  const win  = window.open('', '_blank')
-  if (!win) {
-    alert('El navegador bloqueó la ventana emergente. Permite pop-ups para este sitio.')
-    return
-  }
-  win.document.write(html)
-  win.document.close()
+  return escribirEnVentana(html, ventana)
+}
+
+const METODOS_PDF = [
+  ['cashMxn', 'Efectivo'],
+  ['cardMxn', 'Tarjeta'],
+  ['transferMxn', 'Transferencia'],
+  ['mercadoPagoMxn', 'Mercado Pago'],
+  ['otherMxn', 'Otro'],
+]
+
+/** G3: desglose del dinero que entró por método; la suma va al final. Nunca imprime «$-0.00». */
+export function buildDesgloseMetodosHTML(paymentMethods = {}) {
+  const filas = METODOS_PDF
+    .map(([key, label]) => [label, Number(paymentMethods?.[key] ?? 0)])
+    .filter(([, monto]) => Math.abs(monto) >= 0.005)
+  if (!filas.length) return ''
+  const total = filas.reduce((acc, [, monto]) => acc + monto, 0)
+  return `<div class="metodos">
+      <div class="metodos-titulo">Dinero que entró, por método</div>
+      <table>
+        ${filas.map(([label, monto]) => `<tr><td>${label}</td><td>${fmtMoneySigno(monto)}</td></tr>`).join('')}
+        <tr class="total"><td>Total</td><td>${fmtMoneySigno(total)}</td></tr>
+      </table>
+    </div>`
 }
 
 function buildUsersTable(titulo, rows, columns) {

@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import PaquetesSection from './PaquetesSection'
 
 describe('PaquetesSection', () => {
-  test('renderiza catalogo API, inactiva con modal y oculta historial real', async () => {
+  test('renderiza catalogo API, inactiva con modal y ya no muestra historial de ventas', async () => {
     const user = userEvent.setup()
     const setSearch = vi.fn()
     const setStatus = vi.fn()
@@ -56,11 +56,12 @@ describe('PaquetesSection', () => {
       />
     )
 
-    expect(screen.getByText('1 clase · válido por 7 días')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '1 clase · válido por 7 días' })).toBeInTheDocument()
     expect(screen.getByText(/12 clases/)).toBeInTheDocument()
     expect(screen.getByText('1 lugar por clase')).toBeInTheDocument()
     expect(screen.getByText('Compra única')).toBeInTheDocument()
-    expect(screen.getByText(/Disponible.*Reportes/, { selector: 'span' })).toBeInTheDocument()
+    expect(screen.queryByText(/Historial de ventas/)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Más popular/).length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('button', { name: '+ Nuevo Paquete' }))
     expect(openModal).toHaveBeenCalledWith('paquete')

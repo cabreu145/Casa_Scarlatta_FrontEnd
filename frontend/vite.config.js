@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import fs from 'fs'
+import { versionPublicada } from './scripts/version-publicada.mjs'
 
 // ── Plugin: guarda fotos de coaches en public/fotos/ ─────────────────────────
 function uploadFotoPlugin() {
@@ -45,7 +46,7 @@ export default defineConfig(({ mode }) => {
   const ngrokHeaders = isNgrokTarget ? { 'ngrok-skip-browser-warning': 'true' } : undefined
 
   return {
-    plugins: [react(), uploadFotoPlugin()],
+    plugins: [react(), uploadFotoPlugin(), versionPublicada()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

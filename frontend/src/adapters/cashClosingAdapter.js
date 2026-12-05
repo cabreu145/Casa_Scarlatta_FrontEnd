@@ -54,6 +54,38 @@ function mapIncludedExpense(item = {}) {
   }
 }
 
+export function mapCashMovement(item = {}) {
+  const source = item ?? {}
+  const type = normalizeString(source.movementType ?? source.movement_type ?? '', '')
+  const status = normalizeString(source.status ?? '', 'active')
+  return {
+    id: source.id ?? null,
+    closureId: source.closureId ?? source.closure_id ?? null,
+    movementType: type,
+    movementLabel: normalizeString(source.movementLabel ?? source.movement_label ?? '', type === 'entry' ? 'Entrada' : 'Retiro'),
+    amountMxn: toNumber(source.amountMxn ?? source.amount_mxn ?? 0, 0),
+    reason: normalizeString(source.reason ?? '', ''),
+    status,
+    isCancelled: status === 'cancelled',
+    createdByName: normalizeString(source.createdByName ?? source.created_by_name ?? '', ''),
+    createdAt: source.createdAt ?? source.created_at ?? null,
+    cancelledAt: source.cancelledAt ?? source.cancelled_at ?? null,
+    cancelReason: normalizeString(source.cancelReason ?? source.cancel_reason ?? '', ''),
+  }
+}
+
+function mapOnlinePayment(item = {}) {
+  const source = item ?? {}
+  return {
+    id: source.id ?? null,
+    provider: normalizeString(source.provider ?? '', 'mercadopago'),
+    amountMxn: toNumber(source.amountMxn ?? source.amount_mxn ?? 0, 0),
+    approvedAt: source.approvedAt ?? source.approved_at ?? null,
+    clientName: normalizeString(source.clientName ?? source.client_name ?? '', ''),
+    concept: normalizeString(source.concept ?? '', ''),
+  }
+}
+
 export function normalizeCashClosing(raw = {}) {
   const source = raw ?? {}
   return {
@@ -88,6 +120,13 @@ export function normalizeCashClosing(raw = {}) {
     closedByUserId: source.closed_by_user_id ?? source.closedByUserId ?? null,
     sales: Array.isArray(source.sales) ? source.sales.map(mapIncludedSale) : [],
     expenses: Array.isArray(source.expenses) ? source.expenses.map(mapIncludedExpense) : [],
+    cashEntriesMxn: toNumber(source.cashEntriesMxn ?? source.cash_entries_mxn ?? 0),
+    cashWithdrawalsMxn: toNumber(source.cashWithdrawalsMxn ?? source.cash_withdrawals_mxn ?? 0),
+    movements: Array.isArray(source.movements) ? source.movements.map(mapCashMovement) : [],
+    onlinePayments: Array.isArray(source.onlinePayments ?? source.online_payments)
+      ? (source.onlinePayments ?? source.online_payments).map(mapOnlinePayment)
+      : [],
+    onlinePaymentsTotalMxn: toNumber(source.onlinePaymentsTotalMxn ?? source.online_payments_total_mxn ?? 0),
   }
 }
 
@@ -142,6 +181,11 @@ export function mapBackendCashClosingToFrontend(item = {}) {
     openingResponsibleName: normalizeString(source.opening_responsible_name ?? source.openingResponsibleName ?? '', ''),
     sales: includedSales.map(mapIncludedSale),
     expenses: normalized.expenses,
+    cashEntriesMxn: normalized.cashEntriesMxn,
+    cashWithdrawalsMxn: normalized.cashWithdrawalsMxn,
+    movements: normalized.movements,
+    onlinePayments: normalized.onlinePayments,
+    onlinePaymentsTotalMxn: normalized.onlinePaymentsTotalMxn,
     raw: source,
   }
 }

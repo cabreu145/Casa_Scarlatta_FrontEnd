@@ -10,12 +10,16 @@ import SeatMapViewer from '@/features/clases/SeatMapViewer'
 import PaquetesSection from './sections/PaquetesSection'
 import PromocionesSection from './sections/PromocionesSection'
 import PuntoDeVentaSection from './sections/PuntoDeVentaSection'
+import InventarioSection from '@/features/inventario/InventarioSection'
 import PosEntityModal from './components/PosEntityModal'
 import UsuariosSection from './sections/UsuariosSection'
 import CortesSection from './sections/CortesSection'
 import GastosSection from './sections/GastosSection'
 import ActividadSection from './sections/ActividadSection'
 import ConfiguracionSection from './sections/ConfiguracionSection'
+import PagoEquipoSection from '@/features/equipo/PagoEquipoSection'
+import RecordatoriosSection from '@/features/recordatorios/RecordatoriosSection'
+import RecepcionInicioSection from '@/features/recepcion/RecepcionInicioSection'
 import ModalPago from '../../features/pagos/ModalPago'
 import {
   logReservaCreada, logReservaCancelada, logUsuarioNuevo,
@@ -169,7 +173,8 @@ function resolveSelectedClassId(value = {}) {
 }
 
 // ── adminLinks export (used by other admin pages) ────────────────────────────
-import { LayoutDashboard, Users, UserCheck, CalendarDays, Package, BarChart2, DollarSign, Menu, X } from 'lucide-react'
+import { LayoutDashboard, Users, UserCheck, CalendarDays, Package, BarChart2, DollarSign, Menu, X, Home, LogOut, ChevronDown } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 export const adminLinks = [
   { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/admin/paquetes',  icon: Package,         label: 'Paquetes'  },
@@ -184,16 +189,20 @@ export const adminLinks = [
 
 // ── Section metadata ─────────────────────────────────────────────────────────
 const SECTIONS = {
+  recepcion: { title: 'Inicio',           sub: 'Caja del día y accesos rápidos'       },
   dashboard: { title: 'Dashboard',        sub: ''                                    },
   coaches:   { title: 'Coaches',          sub: 'Gestión y perfiles del equipo'       },
   clases:    { title: 'Clases',           sub: 'Calendario y gestión de clases'      },
   paquetes:      { title: 'Paquetes',         sub: 'Gestión y venta de paquetes'         },
   promociones:   { title: 'Promociones',      sub: 'Descuentos y 2x1 por paquete'        },
   pos:           { title: 'Punto de Venta',   sub: 'Venta de productos en estudio'       },
+  inventario:    { title: 'Inventario',       sub: 'Productos, categorías y stock'       },
   usuarios:  { title: 'Usuarios',         sub: 'Gestión de miembros activos'         },
   finanzas:  { title: 'Finanzas',         sub: 'Resumen financiero del estudio'       },
   gastos:    { title: 'Gastos',           sub: 'Control de gastos operativos'        },
   cortes:    { title: 'Cortes',           sub: 'Corte diario e historial de caja'     },
+  pagoEquipo: { title: 'Pago al equipo',  sub: 'Pagos quincenales a coaches y staff' },
+  recordatorios: { title: 'Recordatorios', sub: 'Mensajes por WhatsApp a clientes'    },
   reportes:  { title: 'Reportes',         sub: 'Descarga y análisis de datos'        },
   actividad:      { title: 'Actividad',      sub: 'Historial de eventos del sistema'    },
   configuracion:  { title: 'Configuración', sub: 'Ajustes del estudio'                 },
@@ -331,7 +340,42 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   // ── Finanzas stores ──────────────────────────────────────────────────────────
   const { transacciones }                                               = useTransaccionesStore()
   const { cortes, ejecutarCorte }                                       = useCortesStore()
-  const { usuario, logout }                                             = useAuthStore()
+  const { usuario }                                                     = useAuthStore()
+  const { logout }                                                      = useAuth()
+
+  // Menú del perfil (arriba a la derecha): «Ir al inicio» y «Cerrar sesión».
+  const [menuPerfilAbierto, setMenuPerfilAbierto] = useState(false)
+  const menuPerfilRef = useRef(null)
+  useEffect(() => {
+    if (!menuPerfilAbierto) return undefined
+    const alClicFuera = (e) => {
+      if (menuPerfilRef.current && !menuPerfilRef.current.contains(e.target)) setMenuPerfilAbierto(false)
+    }
+    const alTeclear = (e) => { if (e.key === 'Escape') setMenuPerfilAbierto(false) }
+    document.addEventListener('mousedown', alClicFuera)
+    document.addEventListener('keydown', alTeclear)
+    return () => {
+      document.removeEventListener('mousedown', alClicFuera)
+      document.removeEventListener('keydown', alTeclear)
+    }
+  }, [menuPerfilAbierto])
+  const ROL_PERFIL = { admin: 'Administrador', cajero_pos: 'Caja', coach: 'Coach', cliente: 'Cliente' }
+  const nombrePerfil = (usuario?.nombre || usuario?.name || usuario?.email || 'Administrador').trim() || 'Administrador'
+  const rolBase = ROL_PERFIL[usuario?.rol] || usuario?.rol || ''
+  // Si el nombre ya es el rol (p. ej. «Administrador»), la segunda línea muestra el estudio para no repetirlo.
+  const rolPerfil = rolBase && rolBase.toLowerCase() !== nombrePerfil.toLowerCase() ? rolBase : 'Casa Scarlatta'
+  const irAlInicio = () => {
+    setMenuPerfilAbierto(false)
+    setIsSidebarOpen(false)
+    navigate('/')
+  }
+  const cerrarSesion = async () => {
+    setMenuPerfilAbierto(false)
+    setIsSidebarOpen(false)
+    await logout()
+    toast.success('Sesión cerrada. ¡Hasta pronto!')
+    navigate('/', { replace: true })
+  }
   const { gastos, registrarGasto, eliminarGasto }                       = useGastosStore()
 
   // ── Finanzas state ───────────────────────────────────────────────────────────
@@ -1445,7 +1489,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     try {
       if (useApiPos) {
         await deleteProductMutation.mutateAsync(confirmarEliminarProd.id)
-        toast.success('Producto inactivado')
+        toast.success('Producto desactivado. Lo encuentras en Inventario › Inactivos.')
       } else {
         eliminarProducto(confirmarEliminarProd.id)
         toast.success('Producto eliminado')
@@ -1620,6 +1664,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         <div className={styles.navSection}>
           <div className={styles.navLabel}>Principal</div>
           {[
+            { id: 'recepcion', icon: '🏠', label: 'Inicio'       },
             { id: 'dashboard', icon: '📊', label: 'Dashboard'    },
             {
               id: 'coaches',
@@ -1631,6 +1676,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             },
             { id: 'clases',       icon: '🗓', label: 'Clases'       },
             { id: 'paquetes',     icon: '📦', label: 'Paquetes'     },
+            { id: 'inventario',   icon: '🗃️', label: 'Inventario'   },
             { id: 'promociones',  icon: '🏷', label: 'Promociones'  },
           ].filter(({ id }) => canAccessAdminSection(usuario, id)).map(({ id, icon, label, badge }) => (
             <button
@@ -1649,6 +1695,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           <div className={styles.navLabel}>Operación</div>
           {[
             { id: 'pos',       icon: '🛒', label: 'Punto de Venta' },
+            { id: 'cortes',    icon: '💵', label: 'Cortes de caja' },
+            { id: 'recordatorios', icon: '💬', label: 'Recordatorios' },
             {
               id: 'usuarios',
               icon: '👥',
@@ -1675,7 +1723,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           {[
             { id: 'finanzas',      icon: '💰', label: 'Finanzas'       },
             { id: 'gastos',        icon: '🧾', label: 'Gastos'         },
-            { id: 'cortes',        icon: '🧾', label: 'Cortes'         },
+            { id: 'pagoEquipo',    icon: '🤝', label: 'Pago al equipo' },
             { id: 'reportes',      icon: '📄', label: 'Reportes'       },
             { id: 'actividad',     icon: '📋', label: 'Actividad'      },
             { id: 'configuracion', icon: '⚙️', label: 'Configuración'  },
@@ -1698,7 +1746,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           <button
             className={styles.backBtn}
             style={{ color: '#E8A4AD', borderColor: 'rgba(232,164,173,0.2)', marginTop: 8 }}
-            onClick={() => { logout(); navigate('/login') }}
+            onClick={cerrarSesion}
           >
             Cerrar sesión
           </button>
@@ -1723,17 +1771,54 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             </div>
           </div>
           <div className={styles.topbarRight}>
-            <div className={styles.adminProfile} style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ textAlign: 'right' }}>
-                <div className={styles.adminName}>Administrador</div>
-                <div className={styles.adminRole}>Casa Scarlatta</div>
-              </div>
-              <div className={styles.adminAvatar}>A</div>
+            <div className={styles.perfilMenuWrap} ref={menuPerfilRef}>
+              <button
+                type="button"
+                className={styles.perfilChip}
+                aria-haspopup="menu"
+                aria-expanded={menuPerfilAbierto}
+                aria-label={`Menú de ${nombrePerfil}`}
+                onClick={() => setMenuPerfilAbierto((abierto) => !abierto)}
+              >
+                <span className={styles.perfilTexto}>
+                  <span className={styles.perfilNombre}>{nombrePerfil}</span>
+                  <span className={styles.perfilRol}>{rolPerfil}</span>
+                </span>
+                <span className={styles.perfilAvatar} aria-hidden="true">{nombrePerfil.charAt(0).toUpperCase()}</span>
+                <ChevronDown
+                  size={14}
+                  className={`${styles.perfilFlecha}${menuPerfilAbierto ? ' ' + styles.perfilFlechaAbierta : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {menuPerfilAbierto && (
+                <div className={styles.perfilMenu} role="menu" aria-label="Menú del perfil">
+                  <div className={styles.perfilMenuCabecera}>
+                    <span className={styles.perfilNombre}>{nombrePerfil}</span>
+                    <span className={styles.perfilRol}>{usuario?.email || rolPerfil}</span>
+                  </div>
+                  <button type="button" role="menuitem" className={styles.perfilMenuItem} onClick={irAlInicio}>
+                    <Home size={16} aria-hidden="true" />
+                    Ir al inicio
+                  </button>
+                  <button type="button" role="menuitem" className={styles.perfilMenuItem} onClick={cerrarSesion}>
+                    <LogOut size={16} aria-hidden="true" />
+                    Cerrar sesión
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
 
         <div className={styles.content}>
+
+          {/* ── INICIO RECEPCIÓN ── */}
+          <section className={`${styles.section}${activeSection === 'recepcion' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'recepcion') && (
+              <RecepcionInicioSection isActive={activeSection === 'recepcion'} showSection={showSection} />
+            )}
+          </section>
 
           {/* ── DASHBOARD ── */}
           <section className={`${styles.section}${activeSection === 'dashboard' ? ' ' + styles.active : ''}`}>
@@ -1864,6 +1949,21 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               handleCobrar={handleCobrar}
               handleSaveProducto={handleSaveProducto}
               handleEliminarProducto={handleEliminarProducto}
+              onIrInventario={canAccessAdminSection(usuario, 'inventario') ? () => showSection('inventario') : undefined}
+            />
+          </section>
+
+          {/* ── INVENTARIO ── */}
+          <section className={`${styles.section}${activeSection === 'inventario' ? ' ' + styles.active : ''}`}>
+            <InventarioSection
+              useApiMode={useApiPos}
+              isActive={activeSection === 'inventario'}
+              setProdModal={setProdModal}
+              setProdForm={setProdForm}
+              setRestockModal={setRestockModal}
+              setAdjustStockModal={setAdjustStockModal}
+              setConfirmarEliminarProd={setConfirmarEliminarProd}
+              onIrPuntoDeVenta={canAccessAdminSection(usuario, 'pos') ? () => showSection('pos') : undefined}
             />
           </section>
 
@@ -1906,6 +2006,20 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           {/* ── CORTES ── */}
           <section className={`${styles.section}${activeSection === 'cortes' ? ' ' + styles.active : ''}`}>
             <CortesSection inPanel isActive={activeSection === 'cortes'} />
+          </section>
+
+          {/* ── PAGO AL EQUIPO ── */}
+          <section className={`${styles.section}${activeSection === 'pagoEquipo' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'pagoEquipo') && (
+              <PagoEquipoSection isActive={activeSection === 'pagoEquipo'} />
+            )}
+          </section>
+
+          {/* ── RECORDATORIOS ── */}
+          <section className={`${styles.section}${activeSection === 'recordatorios' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'recordatorios') && (
+              <RecordatoriosSection isActive={activeSection === 'recordatorios'} />
+            )}
           </section>
 
           {/* ── REPORTES ── */}
@@ -2679,7 +2793,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               </div>
               {prodModal !== 'nuevo' && (
                 <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  El stock ya no se edita aquí — usa "Reabastecer" o "Corregir stock" desde la tarjeta del producto.
+                  El stock no se edita aquí: usa «Llegó mercancía» o «Corregir conteo» en Inventario.
                 </div>
               )}
             </div>
@@ -2691,7 +2805,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {restockModal && (
         <div className={`${styles.modalOverlay} ${styles.open}`}>
           <PosEntityModal
-            title={`Reabastecer — ${restockModal.producto.name ?? restockModal.producto.nombre}`}
+            title={`Llegó mercancía — ${restockModal.producto.name ?? restockModal.producto.nombre}`}
             ariaLabel="Reabastecer producto"
             onClose={() => { setRestockModal(null); setRestockForm({ quantity: '', reason: '' }) }}
             footer={(
@@ -2705,10 +2819,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           >
             <div className={styles.formGrid}>
               <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Stock actual: {restockModal.producto.stock}
+                Hoy hay {restockModal.producto.stock} piezas. Escribe cuántas llegaron y se suman.
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Cantidad a sumar</label>
+                <label className={styles.formLabel}>¿Cuántas piezas llegaron?</label>
                 <input className={styles.formInput} type="number" min="1" placeholder="Ej: 24" value={restockForm.quantity}
                   onChange={(e) => setRestockForm((f) => ({ ...f, quantity: e.target.value }))} />
               </div>
@@ -2740,10 +2854,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           >
             <div className={styles.formGrid}>
               <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Stock actual: {adjustStockModal.producto.stock}
+                El sistema dice {adjustStockModal.producto.stock} piezas. Si al contar en físico hay otra cantidad, escríbela y el stock queda igual a tu conteo.
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Cantidad exacta</label>
+                <label className={styles.formLabel}>¿Cuántas piezas contaste?</label>
                 <input className={styles.formInput} type="number" min="0" placeholder="Ej: 15" value={adjustStockForm.newStock}
                   onChange={(e) => setAdjustStockForm((f) => ({ ...f, newStock: e.target.value }))} />
               </div>
@@ -3859,11 +3973,15 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         >
           <div className={styles.modal}>
             <div className={styles.modalHeader}>
-              <div className={styles.modalTitle}>Eliminar producto</div>
+              <div className={styles.modalTitle}>{useApiPos ? 'Desactivar producto' : 'Eliminar producto'}</div>
               <button className={styles.modalClose} onClick={() => setConfirmarEliminarProd(null)}>×</button>
             </div>
             <p style={{ fontSize: 14, color: 'var(--muted)', marginBottom: 20 }}>
-              ¿Eliminar <strong>{confirmarEliminarProd.nombre}</strong>? Esta acción no se puede deshacer.
+              {useApiPos ? (
+                <>¿Desactivar <strong>{confirmarEliminarProd.nombre ?? confirmarEliminarProd.name}</strong>? Ya no aparecerá en Punto de Venta. Puedes volver a venderlo desde Inventario › Inactivos.</>
+              ) : (
+                <>¿Eliminar <strong>{confirmarEliminarProd.nombre ?? confirmarEliminarProd.name}</strong>? Esta acción no se puede deshacer.</>
+              )}
             </p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setConfirmarEliminarProd(null)}>Cancelar</button>
@@ -3871,7 +3989,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 className={`${styles.btn} ${styles.btnPrimary}`}
                 style={{ background: '#ef4444', borderColor: '#ef4444' }}
                 onClick={handleEliminarProducto}
-              >Eliminar</button>
+              >{useApiPos ? 'Desactivar' : 'Eliminar'}</button>
             </div>
           </div>
         </div>

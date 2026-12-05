@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const apiState = {
@@ -269,7 +269,7 @@ describe('AdminFinanzas API mode', () => {
     executeCashClosingMutation.mutateAsync.mockClear()
   })
 
-  test('muestra datos reales, export y corte real en API mode', async () => {
+  test('muestra datos reales y export en API mode, sin corte de caja', async () => {
     const mathSpy = vi.spyOn(Math, 'random')
     exportFinanceCsv.mockResolvedValueOnce({ filename: 'finanzas-summary-2026-06-09_2026-06-09.csv' })
 
@@ -284,11 +284,12 @@ describe('AdminFinanzas API mode', () => {
     expect(screen.getAllByText('Cliente Demo').length).toBeGreaterThan(0)
     expect(screen.getAllByText(/16:30/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Compra de agua').length).toBeGreaterThan(0)
-    expect(screen.getByText('Ingresos por día')).toBeInTheDocument()
-    expect(screen.getByText('Historial de cortes')).toBeInTheDocument()
+    expect(screen.getByText('Dinero que entró por día')).toBeInTheDocument()
+    // El corte de caja vive en su propia sección (debajo de Punto de Venta).
+    expect(screen.queryByText('Historial de cortes')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Realizar corte' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'CSV' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /Excel/ }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: /PDF/ }).length).toBeGreaterThan(0)
     expect(mathSpy).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'CSV' }))
@@ -301,34 +302,7 @@ describe('AdminFinanzas API mode', () => {
       })
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }))
-
-    await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: /Detalle de corte/i })).toBeInTheDocument()
-    })
-
-    const detailDialog = screen.getByRole('dialog', { name: /Detalle de corte/i })
-    expect(within(detailDialog).getByText('POS-000001')).toBeInTheDocument()
-    expect(within(detailDialog).getByText('Cliente Demo')).toBeInTheDocument()
-    expect(within(detailDialog).getByText('Efectivo')).toBeInTheDocument()
-
     mathSpy.mockRestore()
-  })
-
-  test('ejecutar corte llama mutation en API mode', async () => {
-    render(<FinanzasSection inPanel />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Realizar corte' }))
-
-    const modal = screen.getByRole('dialog', { name: /Corte de caja/i })
-    fireEvent.click(within(modal).getByRole('button', { name: /Confirmar corte/i }))
-
-    await waitFor(() => {
-      expect(executeCashClosingMutation.mutateAsync).toHaveBeenCalledWith({
-        date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-        notes: '',
-      })
-    })
   })
 
   test('fallback legacy sigue visible cuando API mode off', async () => {

@@ -1,0 +1,143 @@
+/* Gastos: mismo formato que Barberclub (resumen con mini tarjetas, filtros en rejilla, tabla con
+   columnas combinadas y acciones con icono), con la paleta de Casa Scarlatta. */
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.topRowTexto {
+  max-width: 64ch;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.botonNuevo {
+  min-height: 44px;
+  gap: 8px;
+}
+
+.seccion { margin-bottom: 24px; }
+
+.miniTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+
+.miniTile {
+  min-width: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--muted-2);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.miniTileLabel {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.miniTileValor {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.tonoExito .miniTileValor { color: #4ade80; }
+.tonoError .miniTileValor { color: #f87171; }
+
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.filtros input,
+.filtros select {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  color-scheme: dark;
+}
+
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.monto {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tagVerde { background: rgba(74, 222, 128, 0.14); color: #4ade80; }
+.tagRojo { background: rgba(248, 113, 113, 0.14); color: #f87171; }
+
+.acciones {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.accion {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--muted-2);
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.accion:hover:not(:disabled) { border-color: var(--blush); color: var(--blush); }
+.accion:focus-visible { outline: 2px solid var(--blush); outline-offset: 1px; }
+.accion:disabled { opacity: 0.35; cursor: not-allowed; }
+.accionPeligro:hover:not(:disabled) { border-color: #f87171; color: #f87171; }
+
+.vacio {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}

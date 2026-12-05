@@ -1,0 +1,368 @@
+/* ── Barra de filtros de Clases ─────────────────────────────────────────────
+   Fila 1: disciplina (izq.) + vista y acciones (der.).
+   Fila 2: búsqueda, estado y coach, alineados en una rejilla. */
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.toolbarFila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.toolbarAcciones {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.toolbarAcciones > button {
+  min-height: 44px;
+}
+
+.chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.chip {
+  min-height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.chip:hover:not(.chipActivo) { color: var(--blush); }
+.chip:focus-visible { outline: 2px solid var(--blush); outline-offset: 2px; }
+
+.chipActivo {
+  background: var(--wine);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(107, 31, 42, 0.45);
+}
+
+.vistaToggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vistaBtn {
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vistaBtnActivo {
+  background: rgba(232, 164, 173, 0.12);
+  color: var(--blush);
+}
+
+.filtros {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.filtro {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  background: var(--dark-3);
+  border: 1px solid var(--muted-2);
+  border-radius: 10px;
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.filtro::placeholder { color: var(--muted); }
+.filtro:focus { border-color: var(--blush); }
+
+@media (max-width: 768px) {
+  .filtros { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filtros > :first-child { grid-column: 1 / -1; }
+  .toolbarAcciones { justify-content: flex-start; }
+}
+
+@media (max-width: 480px) {
+  .filtros { grid-template-columns: minmax(0, 1fr); }
+  .chips { width: 100%; }
+  .chip { flex: 1; padding: 0 10px; }
+}
+
+/* ── Tarjetas del calendario ──────────────────────────────────────────────── */
+.diaCabecera {
+  text-align: center;
+  padding: 10px 4px;
+  border-radius: 12px;
+  margin-bottom: 2px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--neutral-border, rgba(255, 255, 255, 0.08));
+}
+
+.diaHoy {
+  background: linear-gradient(160deg, rgba(139, 45, 58, 0.55), rgba(107, 31, 42, 0.25));
+  border-color: rgba(232, 164, 173, 0.45);
+  box-shadow: 0 6px 18px rgba(107, 31, 42, 0.35);
+}
+
+.diaAbbr {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.diaHoy .diaAbbr { color: var(--blush); }
+
+.diaNum {
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.diaConteo {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.card {
+  /* Stryde X = rojo, Slow = azul (.cardSlow). El borde completo lleva el color de la disciplina. */
+  --acento: #ef4444;
+  --acento-suave: rgba(239, 68, 68, 0.12);
+  --acento-texto: #f87171;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  /* Borde con relieve: degradado que brilla en la esquina superior izquierda y se apaga
+     hacia el centro, más un brillo interior arriba y un resplandor suave del color. */
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(135deg, var(--acento-suave), transparent 55%) padding-box,
+    linear-gradient(var(--neutral-card, #251C22), var(--neutral-card, #251C22)) padding-box,
+    linear-gradient(
+      150deg,
+      var(--acento-texto) 0%,
+      color-mix(in srgb, var(--acento) 30%, transparent) 45%,
+      color-mix(in srgb, var(--acento) 18%, transparent) 65%,
+      color-mix(in srgb, var(--acento) 65%, transparent) 100%
+    ) border-box;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    0 0 18px -6px color-mix(in srgb, var(--acento) 45%, transparent);
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 26px rgba(0, 0, 0, 0.38),
+    0 0 24px -4px color-mix(in srgb, var(--acento) 60%, transparent);
+}
+
+.cardSlow {
+  --acento: #3b82f6;
+  --acento-suave: rgba(59, 130, 246, 0.12);
+  --acento-texto: #60a5fa;
+}
+
+.cardApagada {
+  opacity: 0.7;
+  filter: saturate(0.8);
+}
+
+.cardApagada:hover { transform: none; }
+
+.cardCancelada .cardNombre { text-decoration: line-through; text-decoration-color: rgba(239, 68, 68, 0.6); }
+
+.cardArriba {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.cardHora {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #fff;
+}
+
+.cardDisciplina {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  background: var(--acento-suave);
+  color: var(--acento-texto);
+  border: 1px solid color-mix(in srgb, var(--acento) 35%, transparent);
+}
+
+.cardNombre {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.cardCoach {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.cardCoach span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coachInicial {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--acento-suave);
+  color: var(--acento-texto);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cupo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cupoBarra {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.cupoRelleno {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.cupoTexto {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.estado::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.acciones {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.accion {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 44px;
+  height: 30px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.75);
+  font-family: var(--font-body);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.accion:hover { background: rgba(255, 255, 255, 0.08); }
+.accion:focus-visible { outline: 2px solid var(--blush); outline-offset: 1px; }
+.accionAviso { border-color: rgba(245, 158, 11, 0.35); color: #f59e0b; }
+.accionPeligro { border-color: rgba(239, 68, 68, 0.3); color: #ef4444; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .cupoRelleno { transition: none; }
+  .card:hover { transform: none; }
+}

@@ -2,6 +2,8 @@
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
+import pos from './PuntoDeVentaSection.module.css'
+import { ArrowLeftRight, Banknote, CreditCard, Minus, Plus, ShoppingBag, Wallet, X } from 'lucide-react'
 import { hoyLocal } from '@/utils/fecha'
 import SaleConfirmationCard from '@/components/ui/SaleConfirmationCard'
 import PosEntityModal from '../components/PosEntityModal'
@@ -15,14 +17,10 @@ import {
 import {
   useAdminClientsQuery,
   useCreatePosSaleMutation,
-  useCreateProductCategoryMutation,
   useMembershipPackagesQuery,
   usePosProductsQuery,
   usePosSalesQuery,
   useProductCategoriesQuery,
-  useUpdateProductCategoryMutation,
-  useUpdateProductCategoryStatusMutation,
-  useDeleteProductCategoryMutation,
   useVoidSaleMutation,
 } from '@/hooks/useApiQueries'
 import { useAuthStore } from '@/stores/authStore'
@@ -106,6 +104,13 @@ function getCategoryName(item) {
   return item?.categoryName ?? item?.category ?? item?.categoria ?? 'General'
 }
 
+const METODOS_PAGO = [
+  { value: 'cash', label: 'Efectivo', Icono: Banknote },
+  { value: 'card', label: 'Tarjeta', Icono: CreditCard },
+  { value: 'transfer', label: 'Transferencia', Icono: ArrowLeftRight },
+  { value: 'other', label: 'Otro', Icono: Wallet },
+]
+
 export default function PuntoDeVentaSection({
   paquetes,
   productos,
@@ -121,8 +126,6 @@ export default function PuntoDeVentaSection({
   setProdForm,
   confirmarEliminarProd,
   setConfirmarEliminarProd,
-  setRestockModal,
-  setAdjustStockModal,
   pendingAsignacion,
   cartSubtotal,
   cartIva,
@@ -137,6 +140,7 @@ export default function PuntoDeVentaSection({
   handleEliminarProducto,
   useApiMode = false,
   isActive = false,
+  onIrInventario,
 }) {
   const { usuario } = useAuthStore()
   const [buyerSearch, setBuyerSearch] = useState('')
@@ -170,11 +174,6 @@ export default function PuntoDeVentaSection({
   const [whatsappPhone, setWhatsappPhone] = useState('')
   const [whatsappError, setWhatsappError] = useState('')
   const [productSearch, setProductSearch] = useState('')
-  const [productStatus, setProductStatus] = useState('active')
-  const [categorySearch, setCategorySearch] = useState('')
-  const [categoryStatus, setCategoryStatus] = useState('active')
-  const [categoryModal, setCategoryModal] = useState(null)
-  const [categoryForm, setCategoryForm] = useState({ name: '', description: '', isActive: true })
   const [salesDateFilter, setSalesDateFilter] = useState(() => hoyLocal())
   const [salesExpanded, setSalesExpanded] = useState(false)
   const [voidSaleModal, setVoidSaleModal] = useState(null)
@@ -184,21 +183,20 @@ export default function PuntoDeVentaSection({
   const canSellPos = hasPermission(usuario, 'pos.sell')
   const canReadProducts = hasAnyPermission(usuario, ['pos.products.read', 'pos.sell', 'pos.products.manage'])
   const canReadCategories = hasAnyPermission(usuario, ['pos.categories.read', 'pos.sell', 'pos.categories.manage'])
-  const canManagePosProducts = hasPermission(usuario, 'pos.products.manage')
-  const canManagePosCategories = hasPermission(usuario, 'pos.categories.manage')
+  // El catálogo, las categorías y el stock se administran en la sección Inventario.
+  const canManageInventory = hasAnyPermission(usuario, ['pos.products.manage', 'pos.categories.manage'])
 
   const posProductsQuery = usePosProductsQuery({
     page: 1,
     pageSize: 100,
     search: productSearch,
-    status: productStatus === 'all' ? undefined : productStatus,
+    status: 'active',
     enabled: useApiMode && isActive && canReadProducts,
   })
   const productCategoriesQuery = useProductCategoriesQuery({
     page: 1,
     pageSize: 100,
-    search: categorySearch,
-    status: categoryStatus === 'all' ? undefined : categoryStatus,
+    status: 'active',
     enabled: useApiMode && isActive && canReadCategories,
   })
   const membershipPackagesQuery = useMembershipPackagesQuery({
@@ -220,10 +218,6 @@ export default function PuntoDeVentaSection({
   })
   const createSaleMutation = useCreatePosSaleMutation()
   const voidSaleMutation = useVoidSaleMutation()
-  const createCategoryMutation = useCreateProductCategoryMutation()
-  const updateCategoryMutation = useUpdateProductCategoryMutation()
-  const updateCategoryStatusMutation = useUpdateProductCategoryStatusMutation()
-  const deleteCategoryMutation = useDeleteProductCategoryMutation()
 
   const apiProducts = posProductsQuery.data?.items ?? []
   const apiCategories = productCategoriesQuery.data?.items ?? []
@@ -280,6 +274,7 @@ export default function PuntoDeVentaSection({
     [cart]
   )
   const subtotalToShow = useApiMode ? cartTotalComputed : cartSubtotal
+  const cartCount = cart.reduce((total, item) => total + Number(item.quantity ?? 1), 0)
   const ivaToShow = useApiMode ? 0 : cartIva
   const totalToShow = useApiMode ? cartTotalComputed : cartTotal
 
@@ -516,91 +511,6 @@ export default function PuntoDeVentaSection({
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
   }
 
-  function openCategoryModal(category = null) {
-    if (category) {
-      setCategoryModal(category)
-      setCategoryForm({
-        name: category.name ?? category.nombre ?? '',
-        description: category.description ?? '',
-        isActive: category.isActive !== false,
-      })
-      return
-    }
-    setCategoryModal('nuevo')
-    setCategoryForm({ name: '', description: '', isActive: true })
-  }
-
-  function openProductModal() {
-    if (!canManagePosProducts) {
-      toast.error('No tienes permisos para gestionar productos.')
-      return
-    }
-    const firstCategory = apiCategories[0] ?? null
-    setProdModal('nuevo')
-    setProdForm({
-      nombre: '',
-      categoria: firstCategory?.name ?? firstCategory?.nombre ?? '',
-      categoryId: firstCategory?.id ?? '',
-      precio: '',
-      stock: '',
-      emoji: '',
-    })
-  }
-
-  async function saveCategory() {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      const payload = {
-        name: categoryForm.name,
-        description: categoryForm.description,
-        isActive: Boolean(categoryForm.isActive),
-      }
-      if (categoryModal === 'nuevo') {
-        await createCategoryMutation.mutateAsync(payload)
-        toast.success('Categoría creada')
-      } else {
-        await updateCategoryMutation.mutateAsync({ id: categoryModal.id, payload })
-        toast.success('Categoría actualizada')
-      }
-      setCategoryModal(null)
-      setCategoryForm({ name: '', description: '', isActive: true })
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo guardar categoría')
-    }
-  }
-
-  async function toggleCategoryStatus(category) {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      await updateCategoryStatusMutation.mutateAsync({
-        id: category.id,
-        status: !category.isActive,
-      })
-      toast.success(category.isActive ? 'Categoría inactivada' : 'Categoría activada')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo cambiar estado')
-    }
-  }
-
-  async function removeCategory(category) {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      await deleteCategoryMutation.mutateAsync(category.id)
-      toast.success('Categoría eliminada')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo eliminar categoría')
-    }
-  }
-
   const canUseApiCatalog = useApiMode && isActive
 
   if (useApiMode) {
@@ -610,23 +520,25 @@ export default function PuntoDeVentaSection({
           <div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
               <FilterChips options={categoryOptions} active={posFilter} onChange={setPosFilter} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10 }}>
-                <input
-                  className={styles.searchInput}
-                  placeholder="Buscar producto o paquete..."
-                  value={productSearch}
-                  onChange={(event) => setProductSearch(event.target.value)}
-                />
-                <select
-                  className={styles.formSelect}
-                  value={productStatus}
-                  onChange={(event) => setProductStatus(event.target.value)}
-                >
-                  <option value="active">Activos</option>
-                  <option value="all">Todos</option>
-                </select>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-body)' }} />
+              <input
+                className={styles.searchInput}
+                style={{ width: '100%', maxWidth: 'none', minHeight: 44 }}
+                placeholder="Buscar producto o paquete..."
+                value={productSearch}
+                onChange={(event) => setProductSearch(event.target.value)}
+              />
+              {canManageInventory && onIrInventario && (
+                <div style={{ fontSize: 13, color: 'var(--muted)', fontFamily: 'var(--font-body)' }}>
+                  ¿Agregar productos, categorías o registrar mercancía?{' '}
+                  <button
+                    type="button"
+                    onClick={onIrInventario}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--blush)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                  >
+                    Ve a Inventario
+                  </button>
+                </div>
+              )}
             </div>
 
             {posProductsQuery.isLoading && <div style={{ color: 'var(--muted)', marginBottom: 10 }}>Cargando productos...</div>}
@@ -634,100 +546,7 @@ export default function PuntoDeVentaSection({
             {membershipPackagesQuery.isLoading && <div style={{ color: 'var(--muted)', marginBottom: 10 }}>Cargando paquetes activos...</div>}
             {membershipPackagesQuery.error && <div style={{ color: '#f87171', marginBottom: 10 }}>{membershipPackagesQuery.error?.message ?? 'No pudimos cargar paquetes.'}</div>}
 
-            <div className={styles.card} style={{ marginBottom: 20 }}>
-                <div className={styles.cardHeader}>
-                  <div className={styles.cardTitle}>Categorías POS</div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                  {canManagePosProducts && (
-                    <button
-                      className={`${styles.btn} ${styles.btnGhost}`}
-                      type="button"
-                      onClick={openProductModal}
-                      disabled={!apiCategories.length}
-                    >
-                      Nuevo producto
-                    </button>
-                  )}
-                  {canManagePosCategories && (
-                    <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={() => openCategoryModal()}>
-                      Nueva categoría
-                    </button>
-                  )}
-                  </div>
-                </div>
-              {!canReadCategories && !canManagePosCategories && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  No tienes permisos para ver categorías POS.
-                </div>
-              )}
-              {canReadCategories && !apiCategories.length && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  Crea una categoría antes de registrar productos.
-                </div>
-              )}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10, marginBottom: 12 }}>
-                <input
-                  className={styles.searchInput}
-                  placeholder="Buscar categoría..."
-                  value={categorySearch}
-                  onChange={(event) => setCategorySearch(event.target.value)}
-                />
-                <select
-                  className={styles.formSelect}
-                  value={categoryStatus}
-                  onChange={(event) => setCategoryStatus(event.target.value)}
-                >
-                  <option value="active">Activas</option>
-                  <option value="inactive">Inactivas</option>
-                  <option value="all">Todas</option>
-                </select>
-              </div>
-              {productCategoriesQuery.isLoading && <div style={{ color: 'var(--muted)' }}>Cargando categorías...</div>}
-              {productCategoriesQuery.error && <div style={{ color: '#f87171' }}>{productCategoriesQuery.error?.message ?? 'No pudimos cargar categorías.'}</div>}
-              <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-                {canReadCategories && apiCategories.map((category) => (
-                  <div
-                    key={category.id}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr auto',
-                      gap: 12,
-                      alignItems: 'center',
-                      padding: 12,
-                      borderRadius: 12,
-                      border: '1px solid var(--muted-2)',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{category.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{category.description || 'Sin descripción'}</div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{category.isActive ? 'Activa' : 'Inactiva'}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      {canManagePosCategories && (
-                        <>
-                          <button type="button" className={styles.btn} onClick={() => openCategoryModal(category)}>Editar</button>
-                          <button type="button" className={styles.btn} onClick={() => toggleCategoryStatus(category)}>
-                            {category.isActive ? 'Inactivar' : 'Activar'}
-                          </button>
-                          <button type="button" className={styles.btn} onClick={() => removeCategory(category)}>
-                            Eliminar
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {!canReadCategories && !canManagePosCategories && !productCategoriesQuery.isLoading && (
-                  <div style={{ color: 'var(--muted)' }}>Permiso insuficiente para mostrar categorías.</div>
-                )}
-                {canReadCategories && !apiCategories.length && !productCategoriesQuery.isLoading && (
-                  <div style={{ color: 'var(--muted)' }}>Sin categorías para mostrar.</div>
-                )}
-              </div>
-            </div>
-
-            <div className={styles.productGrid}>
+            <div className={pos.productos}>
               {visibleItems.map(({ kind, item }) => {
                 const isPackage = kind === 'package'
                 const name = isPackage ? getPackageDisplayName(item) : item.name
@@ -742,9 +561,9 @@ export default function PuntoDeVentaSection({
                 const isInactive = !isPackage && item.isActive === false
                 const isOutOfStock = !isPackage && Number(item.stock ?? 0) <= 0
                 return (
-                  <div key={`${kind}-${item.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div key={`${kind}-${item.id}`} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                     <button
-                      className={styles.productCard}
+                      className={pos.producto}
                       onClick={() => addProductToCart({ kind, item, isActive: item.isActive, stock: item.stock })}
                       disabled={isInactive || isOutOfStock || (useApiMode && !canSellPos)}
                       type="button"
@@ -760,18 +579,18 @@ export default function PuntoDeVentaSection({
                           🏷 {pkgPromoCard.badgeLabel}
                         </div>
                       )}
-                      <div className={styles.productEmoji} style={pkgPromoCard?.badgeLabel ? { marginTop: 16 } : undefined}>{emoji}</div>
-                      <div className={styles.productName}>{name}</div>
+                      <div className={pos.productoEmoji} style={pkgPromoCard?.badgeLabel ? { marginTop: 16 } : undefined}>{emoji}</div>
+                      <div className={pos.productoNombre}>{name}</div>
                       {promoPrice != null ? (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
                           <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>{money(basePrice)}</div>
-                          <div className={styles.productPrice} style={{ color: '#4ade80' }}>{money(promoPrice)}</div>
+                          <div className={pos.productoPrecio} style={{ color: '#4ade80' }}>{money(promoPrice)}</div>
                         </div>
                       ) : (
-                        <div className={styles.productPrice}>{money(price)}</div>
+                        <div className={pos.productoPrecio}>{money(price)}</div>
                       )}
                       {isPackage ? (
-                        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--muted)' }}>
+                        <div className={pos.productoInfo}>
                           <div>{formatPackageCreditsLabel(item)}</div>
                           <div>{formatPackageValidityLabel(item)}</div>
                           <div>{formatPackageShareabilityLabel(item) || 'No compartible'}</div>
@@ -791,57 +610,15 @@ export default function PuntoDeVentaSection({
                           )}
                         </div>
                       ) : (
-                        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--muted)' }}>
-                          <div>Categoría: {categoryLabel}</div>
-                          <div>Stock: {item.stock}</div>
-                          <div>{item.description || 'Sin descripción'}</div>
+                        <div className={pos.productoInfo}>
+                          <div>{categoryLabel}</div>
+                          <div style={{ color: isOutOfStock ? '#fca5a5' : Number(item.stock ?? 0) <= 5 ? '#fbbf24' : '#86efac', fontWeight: 600 }}>
+                            {isOutOfStock ? 'Agotado' : `Quedan ${item.stock}`}
+                          </div>
+                          {item.description && <div>{item.description}</div>}
                         </div>
                       )}
                       </button>
-                    {!isPackage && canManagePosProducts && (
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: 'var(--text-muted)' }}
-                          onClick={() => {
-                            setProdForm({
-                              nombre: item.name,
-                              categoria: item.category ?? item.categoryName ?? '',
-                              categoryId: item.categoryId ?? item.category_id ?? '',
-                              precio: String(item.priceMxn ?? item.price_mxn ?? item.precio ?? 0),
-                              stock: String(item.stock ?? 0),
-                              emoji: '',
-                            })
-                            setProdModal({ producto: item })
-                          }}
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          type="button"
-                          title="Reabastecer"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: 'var(--text-muted)' }}
-                          onClick={() => setRestockModal({ producto: item })}
-                        >
-                          📥
-                        </button>
-                        <button
-                          type="button"
-                          title="Corregir stock"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: 'var(--text-muted)' }}
-                          onClick={() => setAdjustStockModal({ producto: item })}
-                        >
-                          ⚖️
-                        </button>
-                        <button
-                          type="button"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: '#ef4444' }}
-                          onClick={() => setConfirmarEliminarProd(item)}
-                        >
-                          🗑
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )
               })}
@@ -944,8 +721,16 @@ export default function PuntoDeVentaSection({
             )}
           </div>
 
-          <div className={styles.cartSection}>
-            <div className={styles.cartTitle}>🛒 Orden actual</div>
+          <div className={pos.orden}>
+            <div className={pos.ordenCabeza}>
+              <div className={pos.ordenIcono} aria-hidden="true"><ShoppingBag size={20} /></div>
+              <div>
+                <h3 className={pos.ordenTitulo}>Orden actual</h3>
+                <div className={pos.ordenSub}>
+                  {cartCount === 0 ? 'Aún no hay artículos' : `${cartCount} ${cartCount === 1 ? 'artículo' : 'artículos'}`}
+                </div>
+              </div>
+            </div>
 
             {pendingAsignacion && (
               <div style={{ margin: '0 0 10px', padding: '10px 12px', background: 'rgba(234,179,8,0.1)', borderRadius: 8, border: '1px solid rgba(234,179,8,0.3)' }}>
@@ -962,9 +747,7 @@ export default function PuntoDeVentaSection({
             )}
 
             <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 8 }}>
-                Cliente para paquetes
-              </div>
+              <div className={pos.etiqueta}>Cliente para paquetes</div>
               <div style={{ position: 'relative' }}>
                 <button
                   ref={buyerBtnRef}
@@ -1047,60 +830,67 @@ export default function PuntoDeVentaSection({
                 )}
               </div>
               {selectedCustomer && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  Cliente: <strong style={{ color: 'rgba(255,255,255,0.85)' }}>{selectedCustomer.name ?? selectedCustomer.nombre}</strong>
+                <div className={pos.cliente}>
+                  <span className={pos.clienteAvatar} aria-hidden="true">
+                    {String(selectedCustomer.name ?? selectedCustomer.nombre ?? selectedCustomer.email ?? '?').trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span className={pos.clienteTexto}>
+                    <span className={pos.clienteNombre}>{selectedCustomer.name ?? selectedCustomer.nombre ?? selectedCustomer.email}</span>
+                    <span className={pos.clienteNota}>Cliente seleccionado</span>
+                  </span>
                 </div>
               )}
             </div>
 
-            <div className={styles.cartItems}>
+            <div className={pos.lineas}>
               {cart.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: 20, color: 'var(--muted)', fontSize: 13 }}>
-                  Selecciona productos o paquetes para agregar
+                <div className={pos.vacio}>
+                  <ShoppingBag size={22} aria-hidden="true" />
+                  Toca un producto o paquete para agregarlo
                 </div>
               ) : (
                 cart.map((item, idx) => {
                   const isPackage = String(item.type ?? '').toLowerCase() === 'package'
+                  const cantidad = Number(item.quantity ?? 1)
+                  const unitario = Number(item.unitPriceMxn ?? item.price ?? 0)
                   return (
-                    <div key={getCartLineKey(item) + `-${idx}`} style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid var(--muted-2)', borderRadius: 8 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.9)' }}>
-                            {isPackage ? '📦' : item.emoji ?? '🛍️'} {item.name}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                            {money(Number(item.unitPriceMxn ?? item.price ?? 0))} c/u
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className={styles.cartRemoveBtn}
-                          onClick={() => removeFromCart?.(idx)}
-                        >
-                          ×
-                        </button>
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div key={getCartLineKey(item) + `-${idx}`} className={pos.linea}>
+                      <span className={pos.lineaEmoji} aria-hidden="true">{isPackage ? '📦' : item.emoji ?? '🛍️'}</span>
+                      <div className={pos.lineaNombre}>{item.name}</div>
+                      <button
+                        type="button"
+                        className={pos.lineaQuitar}
+                        onClick={() => removeFromCart?.(idx)}
+                        aria-label="Quitar de la orden"
+                        title="Quitar de la orden"
+                      >
+                        <X size={16} />
+                      </button>
+                      <div className={pos.lineaAbajo}>
+                        <div className={pos.stepper}>
                           <button
                             type="button"
-                            className={styles.btn}
-                            onClick={() => updateCartItemQuantity?.(idx, Math.max(1, Number(item.quantity ?? 1) - 1))}
-                            disabled={(item.quantity ?? 1) <= 1}
+                            className={pos.stepperBtn}
+                            onClick={() => updateCartItemQuantity?.(idx, Math.max(1, cantidad - 1))}
+                            disabled={cantidad <= 1}
+                            aria-label="Quitar uno"
                           >
-                            −
+                            <Minus size={14} />
                           </button>
-                          <strong>{item.quantity ?? 1}</strong>
+                          <span className={pos.stepperValor}>{cantidad}</span>
                           <button
                             type="button"
-                            className={styles.btn}
-                            onClick={() => updateCartItemQuantity?.(idx, Number(item.quantity ?? 1) + 1)}
+                            className={pos.stepperBtn}
+                            onClick={() => updateCartItemQuantity?.(idx, cantidad + 1)}
+                            aria-label="Agregar uno"
                           >
-                            +
+                            <Plus size={14} />
                           </button>
                         </div>
-                        <strong className={styles.cartItemPrice}>{money((Number(item.quantity ?? 1)) * Number(item.unitPriceMxn ?? item.price ?? 0))}</strong>
+                        <div style={{ textAlign: 'right' }}>
+                          <div className={pos.lineaTotal}>{money(cantidad * unitario)}</div>
+                          <div className={pos.lineaUnitario}>{money(unitario)} c/u</div>
+                        </div>
                       </div>
 
                       {/* {isPackage && (
@@ -1129,22 +919,33 @@ export default function PuntoDeVentaSection({
               )}
             </div>
 
-            <div className={styles.cartTotal}>
-              <div className={styles.cartTotalRow}><span>Subtotal</span><span>{money(subtotalToShow)}</span></div>
-              <div className={styles.cartTotalMain}><span>Total a cobrar</span><span>{money(totalToShow)}</span></div>
+            <div className={pos.totales}>
+              <div className={pos.totalFila}><span>Subtotal</span><span>{money(subtotalToShow)}</span></div>
+              <div className={pos.totalPrincipal}><span>Total a cobrar</span><span className={pos.totalMonto}>{money(totalToShow)}</span></div>
             </div>
 
             {useApiMode && (
               <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
-                <select className={styles.formSelect} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                  <option value="cash">Efectivo</option>
-                  <option value="card">Tarjeta</option>
-                  <option value="transfer">Transferencia</option>
-                  <option value="other">Otro</option>
-                </select>
+                <div>
+                  <div className={pos.etiqueta} id="pos-metodo-pago">Método de pago</div>
+                  <div className={pos.metodos} role="group" aria-labelledby="pos-metodo-pago">
+                    {METODOS_PAGO.map(({ value, label, Icono }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`${pos.metodo} ${paymentMethod === value ? pos.metodoActivo : ''}`}
+                        aria-pressed={paymentMethod === value}
+                        onClick={() => setPaymentMethod(value)}
+                      >
+                        <Icono size={15} aria-hidden="true" /> {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <textarea
-                  className={styles.formInput}
-                  rows={3}
+                  className={`${styles.formInput} ${pos.notas}`}
+                  rows={2}
+                  aria-label="Notas de venta"
                   placeholder="Notas de venta"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
@@ -1153,14 +954,13 @@ export default function PuntoDeVentaSection({
             )}
 
             <button
-              className={`${styles.btn} ${styles.btnPrimary}`}
-              style={{ width: '100%', justifyContent: 'center', padding: 12 }}
+              className={`${styles.btn} ${styles.btnPrimary} ${pos.cobrar}`}
               onClick={useApiMode ? submitSale : handleCobrar}
               disabled={(useApiMode && createSaleMutation.isPending) || (useApiMode && !canSellPos)}
               type="button"
               title={useApiMode && !canSellPos ? 'No tienes permisos para vender en POS' : undefined}
             >
-              {useApiMode && createSaleMutation.isPending ? 'Procesando...' : '💳 Cobrar'}
+              {useApiMode && createSaleMutation.isPending ? 'Procesando...' : <><CreditCard size={17} aria-hidden="true" /> Cobrar{cart.length > 0 ? ` ${money(totalToShow)}` : ''}</>}
             </button>
             <button
               className={`${styles.btn} ${styles.btnGhost}`}
@@ -1227,63 +1027,6 @@ export default function PuntoDeVentaSection({
           </div>,
           document.body
         )}
-        {categoryModal && createPortal(
-          <div
-            className={`${styles.root} ${styles.modalOverlay} ${styles.open}`}
-          >
-            <PosEntityModal
-              title={categoryModal === 'nuevo' ? 'Nueva categoría' : 'Editar categoría'}
-              ariaLabel={categoryModal === 'nuevo' ? 'Nueva categoría' : 'Editar categoría'}
-              onClose={() => setCategoryModal(null)}
-              footer={(
-                <>
-                  <button className={`${styles.btn} ${styles.btnGhost}`} type="button" onClick={() => setCategoryModal(null)}>Cancelar</button>
-                  <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={saveCategory}>Guardar</button>
-                </>
-              )}
-            >
-              <div className={styles.formGrid}>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Nombre</label>
-                  <input
-                    className={styles.formInput}
-                    placeholder="Ej: Accesorios"
-                    value={categoryForm.name}
-                    onChange={(event) => setCategoryForm((current) => ({ ...current, name: event.target.value }))}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Estado</label>
-                  <select
-                    className={styles.formSelect}
-                    value={categoryForm.isActive ? 'active' : 'inactive'}
-                    onChange={(event) =>
-                      setCategoryForm((current) => ({
-                        ...current,
-                        isActive: event.target.value === 'active',
-                      }))
-                    }
-                  >
-                    <option value="active">Activa</option>
-                    <option value="inactive">Inactiva</option>
-                  </select>
-                </div>
-                <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                  <label className={styles.formLabel}>Descripción</label>
-                  <textarea
-                    className={styles.formInput}
-                    rows={3}
-                    placeholder="Opcional: texto descriptivo para identificar la categoría"
-                    value={categoryForm.description}
-                    onChange={(event) => setCategoryForm((current) => ({ ...current, description: event.target.value }))}
-                  />
-                </div>
-              </div>
-            </PosEntityModal>
-          </div>,
-          document.body
-        )}
-
       {/* Modal beneficiario 2×1 */}
       {bogoModal && createPortal(
         <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>

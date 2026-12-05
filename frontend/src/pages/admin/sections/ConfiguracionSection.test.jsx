@@ -89,14 +89,14 @@ describe('ConfiguracionSection', () => {
     const { default: ConfiguracionSection } = await import('./ConfiguracionSection')
     render(<ConfiguracionSection currentUser={{ permissions: ['settings.read'] }} />)
 
-    expect(screen.queryByRole('button', { name: 'Roles y permisos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Roles y permisos' })).not.toBeInTheDocument()
   })
 
   it('usuario con roles.read sí ve pestaña roles y permisos', async () => {
     const { default: ConfiguracionSection } = await import('./ConfiguracionSection')
     render(<ConfiguracionSection currentUser={{ permissions: ['settings.read', 'roles.read'] }} />)
 
-    expect(screen.getByRole('button', { name: 'Roles y permisos' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Roles y permisos' })).toBeInTheDocument()
   })
 
   it('carga contacto backend y guarda campos mediante PUT mutation', async () => {
@@ -104,6 +104,7 @@ describe('ConfiguracionSection', () => {
     const { default: ConfiguracionSection } = await import('./ConfiguracionSection')
     render(<ConfiguracionSection currentUser={{ permissions: ['settings.read', 'settings.update'] }} />)
 
+    await user.click(screen.getByRole('tab', { name: 'Contacto' }))
     const phone = screen.getByDisplayValue('+52 999 100 2000')
     await user.clear(phone)
     await user.type(phone, '+52 999 300 4000')
@@ -125,7 +126,7 @@ describe('ConfiguracionSection', () => {
     const { default: ConfiguracionSection } = await import('./ConfiguracionSection')
     render(<ConfiguracionSection currentUser={{ permissions: ['settings.read', 'settings.update'] }} />)
 
-    await user.click(screen.getByRole('button', { name: 'Imagenes' }))
+    await user.click(screen.getByRole('tab', { name: 'Inicio y fotos' }))
     await user.selectOptions(screen.getByRole('combobox'), 'videolocal')
     expect(screen.getByRole('button', { name: 'Subir slide 1 del carrusel de inicio' })).toHaveAttribute('title', 'Subir video vía Cloudinary')
   })
@@ -136,6 +137,7 @@ describe('ConfiguracionSection', () => {
     const { default: ConfiguracionSection } = await import('./ConfiguracionSection')
     render(<ConfiguracionSection currentUser={{ permissions: ['settings.read', 'settings.update'] }} />)
 
+    await user.click(screen.getByRole('tab', { name: 'Contacto' }))
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 
     await waitFor(() => {

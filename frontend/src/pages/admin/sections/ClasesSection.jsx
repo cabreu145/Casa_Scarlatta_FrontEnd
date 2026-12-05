@@ -27,6 +27,7 @@ import {
   filterAdminClassRows,
 } from '../adminClassOccurrenceUtils'
 import styles from '../AdminPanel.module.css'
+import cal from './ClasesCalendario.module.css'
 
 const ABBR_DIA = {
   Lunes: 'LUN',
@@ -54,22 +55,6 @@ function Tag({ color, children }) {
     gray:   styles.tagGray,
   }[color] || styles.tagGreen
   return <span className={`${styles.miniTag} ${cls}`}>{children}</span>
-}
-
-function FilterChips({ options, active, onChange }) {
-  return (
-    <div style={{ display: 'flex', gap: 8 }}>
-      {options.map((o) => (
-        <button
-          key={o}
-          className={`${styles.filterChip}${active === o ? ' ' + styles.active : ''}`}
-          onClick={() => onChange(o)}
-        >
-          {o}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 function buildOccurrencePayloadFromImportedClass(clase, classPayload = {}) {
@@ -896,130 +881,137 @@ export default function ClasesSection({
 
   return (
     <>
-      <div className={styles.sectionTopRow}>
-        <FilterChips
-          options={['Todas', 'Stryde X', 'Slow']}
-          active={clasesFilter}
-          onChange={setClasesFilter}
-        />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            className={styles.searchInput}
-            style={{ minWidth: 180, margin: 0 }}
-            type="search"
-            placeholder="Buscar clase"
-            value={clasesSearch}
-            onChange={(e) => setClasesSearch(e.target.value)}
-          />
-          <select
-            className={styles.searchInput}
-            style={{ minWidth: 160, margin: 0 }}
-            value={clasesStatusFilter}
-            onChange={(e) => setClasesStatusFilter(e.target.value)}
-          >
-            <option value="Todas">Todos los estados</option>
-            <option value="activa">Activa</option>
-            <option value="cancelada">Cancelada</option>
-            <option value="finalizada">Finalizada</option>
-          </select>
-          <select
-            className={styles.searchInput}
-            style={{ minWidth: 180, margin: 0 }}
-            value={clasesCoachFilter}
-            onChange={(e) => setClasesCoachFilter(e.target.value)}
-          >
-            <option value="Todos">Todos los coaches</option>
-            {coaches.map((coach) => (
-              <option key={coach.id ?? coach.coach_id ?? coach.name ?? coach.nombre} value={coach.id ?? coach.coach_id}>
-                {coach.nombre ?? coach.name ?? `Coach #${coach.id ?? coach.coach_id}`}
-              </option>
+      <div className={cal.toolbar}>
+        <div className={cal.toolbarFila}>
+          <div className={cal.chips} role="group" aria-label="Disciplina">
+            {['Todas', 'Stryde X', 'Slow'].map((opcion) => (
+              <button
+                key={opcion}
+                type="button"
+                aria-pressed={clasesFilter === opcion}
+                className={`${cal.chip}${clasesFilter === opcion ? ' ' + cal.chipActivo : ''}`}
+                onClick={() => setClasesFilter(opcion)}
+              >
+                {opcion}
+              </button>
             ))}
-          </select>
+          </div>
+          <div className={cal.toolbarAcciones}>
           {canDeleteClass && selectMode && selectedIds.size > 0 && (
+              <button
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                onClick={async () => {
+                  if (!window.confirm(`¿Eliminar ${selectedIds.size} clase${selectedIds.size > 1 ? 's' : ''}?`)) return
+                  const selectedRows = clasesFiltradas.filter((c) => selectedIds.has(c.id))
+                  const classIdsToDelete = [...new Set(selectedRows.map((c) => resolveClassActionId(c)).filter(Boolean))]
+                  if (classIdsToDelete.length === 0) {
+                    toast.error('No se pudo identificar la clase a eliminar.')
+                    return
+                  }
+                  const results = await Promise.allSettled(
+                    classIdsToDelete.map((id) => handleDeleteClase(id, { refetch: false }))
+                  )
+                  const failed = results.filter((r) => r.status === 'rejected')
+                  if (useApiClasses) {
+                    await useClasesStore.getState().loadClasesFromApi({ force: true })
+                    await fetchApiClasesPage(clasesListPage)
+                  }
+                  const succeededCount = classIdsToDelete.length - failed.length
+                  if (failed.length > 0) {
+                    toast.error(
+                      succeededCount > 0
+                        ? `${succeededCount} clase${succeededCount > 1 ? 's' : ''} eliminada${succeededCount > 1 ? 's' : ''}, ${failed.length} fallaron`
+                        : `No se pudo eliminar ${failed.length > 1 ? 'las clases' : 'la clase'}`
+                    )
+                  } else {
+                    toast.success(`${succeededCount} clase${succeededCount > 1 ? 's eliminadas' : ' eliminada'}`)
+                  }
+                  setSelectedIds(new Set())
+                  setSelectMode(false)
+                }}
+              >
+                 🗑 Eliminar ({selectedIds.size})
+              </button>
+            )}
             <button
-              className={`${styles.btn} ${styles.btnPrimary}`}
-              style={{ background: '#ef4444', borderColor: '#ef4444' }}
+              className={`${styles.btn} ${selectMode ? styles.btnSecondary : styles.btnGhost}`}
               onClick={async () => {
-                if (!window.confirm(`¿Eliminar ${selectedIds.size} clase${selectedIds.size > 1 ? 's' : ''}?`)) return
-                const selectedRows = clasesFiltradas.filter((c) => selectedIds.has(c.id))
-                const classIdsToDelete = [...new Set(selectedRows.map((c) => resolveClassActionId(c)).filter(Boolean))]
-                if (classIdsToDelete.length === 0) {
-                  toast.error('No se pudo identificar la clase a eliminar.')
+                if (!canDeleteClass && !selectMode) {
+                  toast.error('No tienes permisos para eliminar clases.')
                   return
                 }
-                const results = await Promise.allSettled(
-                  classIdsToDelete.map((id) => handleDeleteClase(id, { refetch: false }))
-                )
-                const failed = results.filter((r) => r.status === 'rejected')
-                if (useApiClasses) {
-                  await useClasesStore.getState().loadClasesFromApi({ force: true })
-                  await fetchApiClasesPage(clasesListPage)
-                }
-                const succeededCount = classIdsToDelete.length - failed.length
-                if (failed.length > 0) {
-                  toast.error(
-                    succeededCount > 0
-                      ? `${succeededCount} clase${succeededCount > 1 ? 's' : ''} eliminada${succeededCount > 1 ? 's' : ''}, ${failed.length} fallaron`
-                      : `No se pudo eliminar ${failed.length > 1 ? 'las clases' : 'la clase'}`
-                  )
-                } else {
-                  toast.success(`${succeededCount} clase${succeededCount > 1 ? 's eliminadas' : ' eliminada'}`)
-                }
+                setSelectMode(v => !v)
                 setSelectedIds(new Set())
-                setSelectMode(false)
               }}
             >
-               🗑 Eliminar ({selectedIds.size})
+              {selectMode ? '✕ Cancelar' : '☑ Seleccionar'}
             </button>
-          )}
-          <button
-            className={`${styles.btn} ${selectMode ? styles.btnSecondary : styles.btnGhost}`}
-            onClick={async () => {
-              if (!canDeleteClass && !selectMode) {
-                toast.error('No tienes permisos para eliminar clases.')
-                return
-              }
-              setSelectMode(v => !v)
-              setSelectedIds(new Set())
-            }}
-          >
-            {selectMode ? '✕ Cancelar' : '☑ Seleccionar'}
-          </button>
-          {!selectMode && (
-            <>
-              {/* Vista toggle */}
-              <div style={{ display: 'flex', gap: 4, marginRight: 4 }}>
-                {[
-                  { key: 'semana', label: '📅 Calendario' },
-                  { key: 'dia',    label: '⬛ Semana' },
-                ].map(({ key, label }) => (
-                  <button
-                    key={key}
-                    onClick={() => setVistaMode(key)}
-                    style={{
-                      padding: '6px 14px', borderRadius: 8, fontSize: 12,
-                      fontFamily: 'var(--font-body)', cursor: 'pointer',
-                      background: vistaMode === key ? 'rgba(123,31,46,0.15)' : 'transparent',
-                      border: vistaMode === key ? '1px solid rgba(123,31,46,0.4)' : '1px solid var(--neutral-border)',
-                      color: vistaMode === key ? '#E8A4AD' : 'var(--text-muted)',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+            {!selectMode && (
+              <>
+              <div className={cal.vistaToggle} role="group" aria-label="Vista">
+                  {[
+                    { key: 'semana', label: '📅 Calendario' },
+                    { key: 'dia',    label: '⬛ Semana' },
+                  ].map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={vistaMode === key}
+                      onClick={() => setVistaMode(key)}
+                      className={`${cal.vistaBtn}${vistaMode === key ? ' ' + cal.vistaBtnActivo : ''}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               {canCreateClass && (
-                <>
-                  <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setModalImport(true)}>
-                    📊 Importar Excel
-                  </button>
-                  <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('clase')}>
-                    + Nueva Clase
-                  </button>
-                </>
-              )}
-            </>
-          )}
+                  <>
+                    <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setModalImport(true)}>
+                      📊 Importar Excel
+                    </button>
+                    <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('clase')}>
+                      + Nueva Clase
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <div className={cal.filtros}>
+            <input
+              className={cal.filtro}
+              aria-label="Buscar clase"
+              type="search"
+              placeholder="Buscar clase"
+              value={clasesSearch}
+              onChange={(e) => setClasesSearch(e.target.value)}
+            />
+            <select
+              className={cal.filtro}
+              aria-label="Filtrar por estado"
+              value={clasesStatusFilter}
+              onChange={(e) => setClasesStatusFilter(e.target.value)}
+            >
+              <option value="Todas">Todos los estados</option>
+              <option value="activa">Activa</option>
+              <option value="cancelada">Cancelada</option>
+              <option value="finalizada">Finalizada</option>
+            </select>
+            <select
+              className={cal.filtro}
+              aria-label="Filtrar por coach"
+              value={clasesCoachFilter}
+              onChange={(e) => setClasesCoachFilter(e.target.value)}
+            >
+              <option value="Todos">Todos los coaches</option>
+              {coaches.map((coach) => (
+                <option key={coach.id ?? coach.coach_id ?? coach.name ?? coach.nombre} value={coach.id ?? coach.coach_id}>
+                  {coach.nombre ?? coach.name ?? `Coach #${coach.id ?? coach.coach_id}`}
+                </option>
+              ))}
+            </select>
         </div>
       </div>
 
@@ -1325,17 +1317,20 @@ export default function ClasesSection({
             <button onClick={() => setSemanaWeekOff(w => w + 1)} style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid var(--neutral-border)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', fontSize: 18 }}>&rsaquo;</button>
             {semanaOccurrencesLoading && <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#93c5fd' }}>Cargando...</span>}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(180px, 1fr))', gap: 8, minWidth: 900 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(170px, 1fr))', gap: 10, minWidth: 1260 }}>
             {semanaWeekDays.map((day) => {
               const hoyLocal = new Date()
               const hoyIso = `${hoyLocal.getFullYear()}-${String(hoyLocal.getMonth() + 1).padStart(2, '0')}-${String(hoyLocal.getDate()).padStart(2, '0')}`
               const isToday = day.isoDate === hoyIso
               const clasesDia = semanaClasesByDay[day.isoDate] ?? []
               return (
-                <div key={day.isoDate} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, marginBottom: 2, background: isToday ? 'rgba(123,31,46,0.25)' : 'rgba(255,255,255,0.03)', border: isToday ? '1px solid rgba(123,31,46,0.5)' : '1px solid var(--neutral-border)' }}>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: isToday ? '#E8A4AD' : 'var(--text-muted)', letterSpacing: '0.1em' }}>{day.abbr}</div>
-                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 20, fontWeight: 700, color: isToday ? '#fff' : 'var(--text-primary)' }}>{day.num}</div>
+                <div key={day.isoDate} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className={`${cal.diaCabecera}${isToday ? ' ' + cal.diaHoy : ''}`}>
+                    <div className={cal.diaAbbr}>{isToday ? `HOY · ${day.abbr}` : day.abbr}</div>
+                    <div className={cal.diaNum}>{day.num}</div>
+                    <div className={cal.diaConteo}>
+                      {clasesDia.length === 0 ? 'Sin clases' : `${clasesDia.length} clase${clasesDia.length === 1 ? '' : 's'}`}
+                    </div>
                   </div>
                   {clasesDia.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '20px 8px', color: 'rgba(255,255,255,0.2)', fontFamily: 'var(--font-body)', fontSize: 12 }}>-</div>
@@ -1353,29 +1348,57 @@ export default function ClasesSection({
                     const isCancelada = String(c.status ?? c.estado ?? '').trim().toLowerCase() === 'cancelada'
                     const isBlocked = isCancelada || isPasada
                     const classActionId = resolveClassActionId(c)
+                    const coachNombreCard = String(c.coachNombre ?? '').trim() || 'Sin asignar'
+                    const cardClase = [
+                      cal.card,
+                      isSlowCls ? cal.cardSlow : '',
+                      isCancelada ? cal.cardCancelada : '',
+                      isBlocked ? cal.cardApagada : '',
+                    ].filter(Boolean).join(' ')
                     return (
-                      <div key={ci} style={{ background: 'var(--neutral-card)', border: '1px solid var(--neutral-border)', borderRadius: 10, padding: '10px 10px 8px', display: 'flex', flexDirection: 'column', gap: 5, opacity: isBlocked ? 0.7 : 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>{getClassDisplayTime(c)}</span>
-                          <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 20, fontWeight: 700, background: isSlowCls ? 'rgba(59,130,246,0.15)' : 'rgba(239,68,68,0.15)', color: isSlowCls ? '#60a5fa' : '#f87171' }}>{isSlowCls ? 'SLOW' : 'STRYDE X'}</span>
+                      <div key={ci} className={cardClase}>
+                        <div className={cal.cardArriba}>
+                          <span className={cal.cardHora}>{getClassDisplayTime(c)}</span>
+                          <span className={cal.cardDisciplina}>{isSlowCls ? 'SLOW' : 'STRYDE X'}</span>
                         </div>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.3 }}>{c.nombre}</div>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{c.coachNombre}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <div style={{ flex: 1, height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.08)' }}>
-                            <div style={{ height: '100%', borderRadius: 2, width: pct + '%', background: pct >= 90 ? '#ef4444' : pct >= 60 ? '#eab308' : '#22c55e' }} />
+                        <div className={cal.cardNombre}>{c.nombre}</div>
+                        <div className={cal.cardCoach}>
+                          <span className={cal.coachInicial} aria-hidden="true">{coachNombreCard.charAt(0).toUpperCase()}</span>
+                          <span>{coachNombreCard}</span>
+                        </div>
+                        <div className={cal.cupo}>
+                          <div
+                            className={cal.cupoBarra}
+                            role="progressbar"
+                            aria-label="Lugares ocupados"
+                            aria-valuemin={0}
+                            aria-valuemax={c.cupoMax || 0}
+                            aria-valuenow={c.cupoActual || 0}
+                          >
+                            <div
+                              className={cal.cupoRelleno}
+                              style={{
+                                width: Math.min(pct, 100) + '%',
+                                background: pct >= 90
+                                  ? 'linear-gradient(90deg, #f87171, #ef4444)'
+                                  : pct >= 60
+                                    ? 'linear-gradient(90deg, #facc15, #eab308)'
+                                    : 'linear-gradient(90deg, #4ade80, #22c55e)',
+                              }}
+                            />
                           </div>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{c.cupoActual}/{c.cupoMax}</span>
+                          <span className={cal.cupoTexto}>{c.cupoActual}/{c.cupoMax}</span>
                         </div>
-                        <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 20, alignSelf: 'flex-start', background: isCancelada ? 'rgba(239,68,68,0.12)' : isPasada ? 'rgba(255,255,255,0.05)' : pct >= 100 ? 'rgba(239,68,68,0.12)' : pct >= 80 ? 'rgba(234,179,8,0.12)' : 'rgba(34,197,94,0.12)', color: isCancelada ? '#ef4444' : isPasada ? 'rgba(255,255,255,0.3)' : pct >= 100 ? '#ef4444' : pct >= 80 ? '#eab308' : '#22c55e' }}>
+                        <span className={cal.estado} style={{ background: isCancelada ? 'rgba(239,68,68,0.12)' : isPasada ? 'rgba(255,255,255,0.06)' : pct >= 100 ? 'rgba(239,68,68,0.12)' : pct >= 80 ? 'rgba(234,179,8,0.14)' : 'rgba(34,197,94,0.12)', color: isCancelada ? '#f87171' : isPasada ? 'rgba(255,255,255,0.5)' : pct >= 100 ? '#f87171' : pct >= 80 ? '#facc15' : '#4ade80' }}>
                           {isCancelada ? 'Cancelada' : isPasada ? 'Finalizada' : pct >= 100 ? 'Llena' : pct >= 80 ? 'Casi llena' : 'Abierta'}
                         </span>
-                        <div style={{ display: 'flex', gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
+                        <div className={cal.acciones}>
                           {canReadRoster && (
                             <button
                               onClick={() => { setModalAlumnosClase(c); setAlumnoAgregarId('') }}
                               title='Ver alumnos'
-                              style={{ minWidth: 26, height: 24, padding: '0 6px', borderRadius: 6, border: '1px solid var(--neutral-border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 11, fontFamily: 'var(--font-body)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
+                              className={cal.accion}
+                              aria-label={`Ver alumnos (${c.cupoActual})`}
                             >
                               👥{c.cupoActual}
                             </button>
@@ -1384,7 +1407,8 @@ export default function ClasesSection({
                             <button
                               onClick={() => setModalWaitlistClase(c)}
                               title='Ver lista de espera en tiempo real'
-                              style={{ minWidth: 24, height: 24, padding: '0 6px', borderRadius: 6, border: '1px solid rgba(245,158,11,0.3)', background: 'transparent', color: '#F59E0B', cursor: 'pointer', fontSize: 11, fontFamily: 'var(--font-body)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              className={`${cal.accion} ${cal.accionAviso}`}
+                              aria-label="Ver lista de espera"
                             >
                               ⏳
                             </button>
@@ -1397,7 +1421,8 @@ export default function ClasesSection({
                                     setEditClaseForm({ nombre: c.nombre, tipo: c.tipo, coach: c.coachNombre === 'Sin asignar' ? '' : c.coachNombre, dia: c.dia, hora: c.hora, duracion: String(c.duracion||50), cupoMax: String(c.cupoMax||15), descripcion: c.descripcion||'', publicarEn: c.publicarEn ? new Date(c.publicarEn).toISOString().slice(0,16) : '', fecha: c.fecha ?? '' })
                               }}
                               title='Editar'
-                              style={{ minWidth: 24, height: 24, padding: '0 6px', borderRadius: 6, border: '1px solid var(--neutral-border)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12, fontFamily: 'var(--font-body)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              className={cal.accion}
+                              aria-label="Editar clase"
                             >
                               ✏️
                             </button>
@@ -1423,7 +1448,8 @@ export default function ClasesSection({
                                 )
                               }}
                               title='Cancelar esta sesión y reembolsar créditos'
-                              style={{ minWidth: 24, height: 24, padding: '0 6px', borderRadius: 6, border: '1px solid rgba(245,158,11,0.3)', background: 'transparent', color: '#f59e0b', cursor: 'pointer', fontSize: 12, fontFamily: 'var(--font-body)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              className={`${cal.accion} ${cal.accionAviso}`}
+                              aria-label="Cancelar esta sesión"
                             >
                               🚫
                             </button>
@@ -1438,7 +1464,8 @@ export default function ClasesSection({
                                 toast.success('Clase eliminada')
                               }}
                               title='Eliminar'
-                              style={{ minWidth: 24, height: 24, padding: '0 6px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.25)', background: 'transparent', color: '#ef4444', cursor: 'pointer', fontSize: 12, fontFamily: 'var(--font-body)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              className={`${cal.accion} ${cal.accionPeligro}`}
+                              aria-label="Eliminar clase"
                             >
                               🗑️
                             </button>

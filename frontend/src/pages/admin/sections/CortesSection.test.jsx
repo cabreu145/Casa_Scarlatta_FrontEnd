@@ -58,6 +58,8 @@ vi.mock('@/hooks/useApiQueries', () => ({
   useOpenCashShiftMutation: () => ({ mutateAsync: openMutateAsync, isPending: false }),
   useExecuteCashShiftMutation: () => ({ mutateAsync: closeMutateAsync, isPending: false }),
   useExecuteCashClosingMutation: () => ({ mutateAsync: executeMutateAsync, isPending: false }),
+  useRegisterCashMovementMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelCashMovementMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 vi.mock('@/stores/cortesStore', () => ({

@@ -18,6 +18,7 @@ import {
 import { exportFinanceCsv } from '@/services/financeApiService'
 import { getPackagePromotionsApi } from '@/services/packagePromotionsApiService'
 import DateNavigator from '@/components/ui/DateNavigator'
+import BarrasProporcion from '@/features/finanzas/BarrasProporcion'
 import styles from '../AdminPanel.module.css'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -647,82 +648,88 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
           )}
         </div>
 
-        <div className={styles.dashGrid} style={{ marginBottom: 20 }}>
+        <div className={styles.dashFila3}>
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
                 <div className={styles.cardTitle}>Métodos de pago</div>
-                <div className={styles.cardSub}>Ventas del rango seleccionado</div>
+                <div className={styles.cardSub}>Cómo pagaron en el rango seleccionado</div>
               </div>
             </div>
-            <div className={styles.miniList}>
-              {[
-                ['Efectivo', kpis.paymentMethods.cashMxn],
-                ['Tarjeta', kpis.paymentMethods.cardMxn],
-                ['Transferencia', kpis.paymentMethods.transferMxn],
-                ['Mercado Pago', kpis.paymentMethods.mercadoPagoMxn],
-                ['Otro', kpis.paymentMethods.otherMxn],
-              ].map(([label, amount]) => (
-                <div key={label} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>{label.charAt(0)}</div>
-                  <div>
-                    <div className={styles.miniName}>{label}</div>
-                    <div className={styles.miniSub}>{formatMoneyMx(amount)}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(amount)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <BarrasProporcion
+              vacio="Sin ventas en este rango."
+              filas={[
+                { id: 'cash', etiqueta: 'Efectivo', monto: kpis.paymentMethods.cashMxn },
+                { id: 'card', etiqueta: 'Tarjeta', monto: kpis.paymentMethods.cardMxn },
+                { id: 'transfer', etiqueta: 'Transferencia', monto: kpis.paymentMethods.transferMxn },
+                { id: 'mp', etiqueta: 'Mercado Pago', monto: kpis.paymentMethods.mercadoPagoMxn },
+                { id: 'other', etiqueta: 'Otro', monto: kpis.paymentMethods.otherMxn },
+              ]}
+            />
           </div>
 
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <div className={styles.cardTitle}>Categorías</div>
-                <div className={styles.cardSub}>Gastos y productos del rango</div>
+                <div className={styles.cardTitle}>Lo más vendido</div>
+                <div className={styles.cardSub}>Productos por categoría, en el rango seleccionado</div>
               </div>
             </div>
+            <BarrasProporcion
+              color="#86efac"
+              vacio="No se vendieron productos en este rango."
+              filas={categories.productCategories.map((item) => ({
+                id: item.category,
+                etiqueta: item.category,
+                monto: item.totalMxn,
+                detalle: `${item.itemsSold} pieza${item.itemsSold !== 1 ? 's' : ''}`,
+              }))}
+            />
+          </div>
+
+          <div className={styles.card}>
+            <div className={styles.cardHeader}>
+              <div>
+                <div className={styles.cardTitle}>¿En qué se gastó?</div>
+                <div className={styles.cardSub}>Gastos por categoría, en el rango seleccionado</div>
+              </div>
+            </div>
+            <BarrasProporcion
+              color="#fca5a5"
+              vacio="Sin gastos en este rango."
+              filas={categories.expenseCategories.map((item) => ({
+                id: item.category,
+                etiqueta: item.category,
+                monto: item.totalMxn,
+                detalle: `${item.count} gasto${item.count !== 1 ? 's' : ''}`,
+              }))}
+            />
+            <div style={{ marginTop: 18, marginBottom: 8, fontSize: 11, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)' }}>
+              Gastos de hoy
+            </div>
             <div className={styles.miniList}>
-              {categories.expenseCategories.length > 0 ? categories.expenseCategories.map((item) => (
-                <div key={`expense-${item.category}`} className={styles.miniItem}>
+              {(recentExpenses ?? []).length > 0 ? recentExpenses.map((expense) => (
+                <div key={expense.id ?? expense.description} className={styles.miniItem}>
                   <div className={styles.miniAvatar}>🧾</div>
                   <div>
-                    <div className={styles.miniName}>{item.category}</div>
-                    <div className={styles.miniSub}>{item.count} gasto{item.count !== 1 ? 's' : ''}</div>
+                    <div className={styles.miniName}>{expense.description || expense.category}</div>
+                    <div className={styles.miniSub}>{expense.category} · {paymentMethodLabel(expense.paymentMethod)} · {formatDateTimeMx(expense.createdAt)}</div>
                   </div>
                   <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(item.totalMxn)}</div>
+                    <div className={styles.miniVal}>{formatMoneyMx(expense.amountMxn)}</div>
                   </div>
                 </div>
               )) : (
-                <div style={{ color: 'rgba(255,255,255,0.35)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                  Sin categorías de gastos.
+                <div style={{ padding: '8px 0', color: 'rgba(255,255,255,0.4)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                  Hoy no se ha registrado ningún gasto.
                 </div>
               )}
-              {categories.productCategories.length > 0 && (
-                <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.45)' }}>
-                  Productos
-                </div>
-              )}
-              {categories.productCategories.map((item) => (
-                <div key={`product-${item.category}`} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>🛍️</div>
-                  <div>
-                    <div className={styles.miniName}>{item.category}</div>
-                    <div className={styles.miniSub}>{item.itemsSold} vendido{item.itemsSold !== 1 ? 's' : ''}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(item.totalMxn)}</div>
-                  </div>
-                </div>
-              ))}
             </div>
+            <VerMas onClick={() => showSection('gastos')} />
           </div>
         </div>
 
-        <div className={styles.fullGrid}>
+        <div className={styles.dashFila2}>
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div className={styles.cardTitle}>Ventas recientes</div>
@@ -787,32 +794,6 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
                 </div>
               )}
             </div>
-          </div>
-
-          <div className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div className={styles.cardTitle}>Gastos recientes</div>
-            </div>
-            <div className={styles.miniList}>
-              {(recentExpenses ?? []).length > 0 ? recentExpenses.map((expense) => (
-                <div key={expense.id ?? expense.description} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>🧾</div>
-                  <div>
-                    <div className={styles.miniName}>{expense.description || expense.category}</div>
-                    <div className={styles.miniSub}>{expense.category} · {paymentMethodLabel(expense.paymentMethod)} · {formatDateTimeMx(expense.createdAt)}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(expense.amountMxn)}</div>
-                    <Tag color="red">Activo</Tag>
-                  </div>
-                </div>
-              )) : (
-                <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                  Sin gastos recientes.
-                </div>
-              )}
-            </div>
-            <VerMas onClick={() => showSection('gastos')} />
           </div>
         </div>
       </>

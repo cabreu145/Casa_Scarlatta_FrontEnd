@@ -3,6 +3,7 @@ import { httpGet, httpPost } from '@/lib/http'
 import { normalizePaginatedResponse } from '@/adapters/paginationAdapter'
 import {
   mapBackendCashClosingToFrontend,
+  mapCashMovement,
   normalizeCashClosing,
 } from '@/adapters/cashClosingAdapter'
 
@@ -135,4 +136,32 @@ export async function listCashClosings({
 export async function getCashClosingDetail(id) {
   const endpoints = resolveEndpoints()
   return mapBackendCashClosingToFrontend(await httpGet(endpoints.detail(id)))
+}
+
+// Retiros y entradas de efectivo del turno abierto (no son ventas ni gastos: solo mueven el efectivo esperado).
+export async function registerCashMovement(closureId, { movementType, amountMxn, reason } = {}) {
+  if (!closureId) throw new Error('Primero abre el turno de caja.')
+  const amount = Number(amountMxn)
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('El monto debe ser mayor a $0.')
+  const trimmedReason = String(reason ?? '').trim()
+  if (trimmedReason.length < 3) throw new Error('Escribe el motivo del movimiento.')
+  const payload = await httpPost(ENDPOINTS.corteMovimientos(closureId), {
+    movementType,
+    amountMxn: amount,
+    reason: trimmedReason,
+  })
+  return {
+    movement: mapCashMovement(payload?.movement),
+    closure: mapBackendCashClosingToFrontend(payload?.closure),
+  }
+}
+
+export async function cancelCashMovement(closureId, movementId, reason) {
+  const trimmedReason = String(reason ?? '').trim()
+  if (trimmedReason.length < 3) throw new Error('Escribe por qué cancelas el movimiento.')
+  const payload = await httpPost(ENDPOINTS.corteMovimientoCancelar(closureId, movementId), { reason: trimmedReason })
+  return {
+    movement: mapCashMovement(payload?.movement),
+    closure: mapBackendCashClosingToFrontend(payload?.closure),
+  }
 }
