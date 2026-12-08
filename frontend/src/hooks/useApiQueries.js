@@ -505,7 +505,7 @@ export function useOpenCashShiftMutation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: openCashShift,
-    onSuccess: (_data, variables) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
       queryClient.invalidateQueries({ queryKey: ['finance'] })
     },

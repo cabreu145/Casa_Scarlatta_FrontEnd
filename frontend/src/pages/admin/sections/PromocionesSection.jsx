@@ -121,7 +121,7 @@ export default function PromocionesSection({ paquetes = [], useApiMode = false, 
     try {
       const res = await getPackagePromotionRedemptionsApi(promo.id)
       setRedemptions(res.items ?? [])
-    } catch (err) {
+    } catch  {
       toast.error('No se pudieron cargar las redenciones')
     } finally {
       setRedemptionsLoading(false)

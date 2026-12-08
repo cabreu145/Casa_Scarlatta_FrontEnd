@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -106,10 +107,10 @@ describe('Reservar page', () => {
     const user = userEvent.setup()
 
     render(
-      <MemoryRouter initialEntries={['/reservar']}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/reservar']}>
         <LocationProbe />
         <Reservar />
-      </MemoryRouter>
+      </MemoryRouter></QueryClientProvider>
     )
 
     expect(screen.getByLabelText(/reservar clase de stryde x/i)).toBeInTheDocument()
@@ -126,10 +127,10 @@ describe('Reservar page', () => {
     const user = userEvent.setup()
 
     render(
-      <MemoryRouter initialEntries={['/reservar']}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/reservar']}>
         <LocationProbe />
         <Reservar />
-      </MemoryRouter>
+      </MemoryRouter></QueryClientProvider>
     )
 
     await user.click(await screen.findByLabelText(/reservar clase de slow/i))
@@ -153,10 +154,10 @@ describe('Reservar page', () => {
     const user = userEvent.setup()
 
     render(
-      <MemoryRouter initialEntries={['/reservar']}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/reservar']}>
         <LocationProbe />
         <Reservar />
-      </MemoryRouter>
+      </MemoryRouter></QueryClientProvider>
     )
 
     await user.click(await screen.findByLabelText(/reservar clase de slow/i))

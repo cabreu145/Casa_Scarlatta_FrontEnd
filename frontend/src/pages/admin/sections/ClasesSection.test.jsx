@@ -1,4 +1,4 @@
-﻿import { render, screen } from '@testing-library/react'
+﻿import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import ClasesSection from './ClasesSection'
@@ -73,7 +73,7 @@ vi.mock('@/hooks/useClasses', () => ({
         duracion: 50,
         cupoActual: 0,
         cupoMax: 10,
-        fecha: '2026-06-09',
+        fecha: '2099-06-09',
       },
     ],
   }),
@@ -123,14 +123,14 @@ vi.mock('../adminClassesApiUtils', () => ({
 }))
 
 vi.mock('../adminClassOccurrenceUtils', () => ({
-  buildAdminClassOccurrenceRows: vi.fn(),
-  filterAdminClassRows: vi.fn(),
+  buildAdminClassOccurrenceRows: vi.fn((rows) => rows),
+  filterAdminClassRows: vi.fn((rows) => rows),
 }))
 
 function renderSection() {
-  return render(
+  render(
     <ClasesSection
-      clases={[{ id: 1, nombre: 'Clase Demo', tipo: 'Stryde X', coachNombre: 'Coach Demo', dia: 'Lunes', hora: '07:00', duracion: 50, cupoActual: 0, cupoMax: 10, fecha: '2026-06-09' }]}
+      clases={[{ id: 1, nombre: 'Clase Demo', tipo: 'Stryde X', coachNombre: 'Coach Demo', dia: 'Lunes', hora: '07:00', duracion: 50, cupoActual: 0, cupoMax: 10, fecha: '2099-06-09' }]}
       clasesFilter="Todas"
       setClasesFilter={setClasesFilter}
       selectMode={false}
@@ -149,6 +149,7 @@ function renderSection() {
       refreshToken={0}
     />
   )
+  fireEvent.click(screen.getByRole('button', { name: /Semana/i }))
 }
 
 describe('ClasesSection permisos', () => {
@@ -201,7 +202,6 @@ describe('ClasesSection permisos', () => {
     await user.click(screen.getByRole('button', { name: /Editar/i }))
     expect(setModalEditClase).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }))
 
-    await user.click(screen.getByRole('button', { name: /Lista/i }))
     await user.click(screen.getByTitle('Eliminar'))
 
     expect(eliminarClaseConReservasMock).toHaveBeenCalledWith(1)

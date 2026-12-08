@@ -1,3 +1,4 @@
+import { SLOW_MATS, buildStrydeLayout, getRotationBlocks } from './seatLayout'
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X, CheckCircle, ShoppingBag } from 'lucide-react'
@@ -42,18 +43,7 @@ function strydeIdFromSpotLabel(label, layout) {
 
 // ── Slow room layout (fixed) ──────────────────────────────────────────────────
 // 9 mats: 4 in row 1 (01,03,07,09) + 5 in row 2 (02,04,06,08,10); position 05 is the coach spot
-export const SLOW_MATS = [
-  { id: 'R1-S1', num: '01', row: 1 },
-  { id: 'R1-S2', num: '03', row: 1 },
-  // position 3 of row 1 is the coach — no mat 05
-  { id: 'R1-S4', num: '07', row: 1 },
-  { id: 'R1-S5', num: '09', row: 1 },
-  { id: 'R2-S1', num: '02', row: 2 },
-  { id: 'R2-S2', num: '04', row: 2 },
-  { id: 'R2-S3', num: '06', row: 2 },
-  { id: 'R2-S4', num: '08', row: 2 },
-  { id: 'R2-S5', num: '10', row: 2 },
-]
+
 function slowMatNum(id) {
   return SLOW_MATS.find(m => m.id === id)?.num ?? '??'
 }
@@ -67,43 +57,7 @@ function slowIdFromAsiento(asiento) {
 // Treadmills are always 6 (fixed). Benches = cupoMax - 6, arranged in rows of 4.
 const TREAD_COUNT = 6
 
-export function buildStrydeLayout() {
-  return [
-    {
-      rowType: 'bench',
-      ariaLabel: 'Bancos fila trasera',
-      equipment: [
-        { id: 'R1-S1', row: 1, col: 1, type: 'bench', label: 'Banco', num: '06', mode: 'rotation' },
-        { id: 'R1-S2', row: 1, col: 2, type: 'bench', label: 'Banco', num: '07', mode: 'static' },
-        { id: 'R1-S3', row: 1, col: 3, type: 'bench', label: 'Banco', num: '08', mode: 'static' },
-        { id: 'R1-S4', row: 1, col: 4, type: 'bench', label: 'Banco', num: '09', mode: 'static' },
-      ],
-    },
-    {
-      rowType: 'bench',
-      ariaLabel: 'Bancos fila delantera',
-      equipment: [
-        { id: 'R2-S1', row: 2, col: 1, type: 'bench', label: 'Banco', num: '05', mode: 'rotation' },
-        { id: 'R2-S2', row: 2, col: 2, type: 'bench', label: 'Banco', num: '04', mode: 'rotation' },
-        { id: 'R2-S3', row: 2, col: 3, type: 'bench', label: 'Banco', num: '03', mode: 'rotation' },
-        { id: 'R2-S4', row: 2, col: 4, type: 'bench', label: 'Banco', num: '02', mode: 'rotation' },
-        { id: 'R2-S5', row: 2, col: 5, type: 'bench', label: 'Banco', num: '01', mode: 'rotation' },
-      ],
-    },
-    {
-      rowType: 'treadmill',
-      ariaLabel: 'Caminadoras',
-      equipment: [
-        { id: 'R3-S1', row: 3, col: 1, type: 'treadmill', label: 'Caminadora', num: '06', mode: 'rotation' },
-        { id: 'R3-S2', row: 3, col: 2, type: 'treadmill', label: 'Caminadora', num: '05', mode: 'rotation' },
-        { id: 'R3-S3', row: 3, col: 3, type: 'treadmill', label: 'Caminadora', num: '04', mode: 'rotation' },
-        { id: 'R3-S4', row: 3, col: 4, type: 'treadmill', label: 'Caminadora', num: '03', mode: 'rotation' },
-        { id: 'R3-S5', row: 3, col: 5, type: 'treadmill', label: 'Caminadora', num: '02', mode: 'rotation' },
-        { id: 'R3-S6', row: 3, col: 6, type: 'treadmill', label: 'Caminadora', num: '01', mode: 'rotation' },
-      ],
-    },
-  ]
-}
+
 
 function getEquipmentInfo(layout, id) {
   for (const row of layout) {
@@ -114,11 +68,7 @@ function getEquipmentInfo(layout, id) {
 }
 
 // Returns the 4-block rotation sequence given the starting equipment type
-export function getRotationBlocks(startType) {
-  return startType === 'bench'
-    ? ['bench', 'treadmill', 'bench', 'treadmill']
-    : ['treadmill', 'bench', 'treadmill', 'bench']
-}
+
 
 // ── Mini icons for rotation timeline ──────────────────────────────────────────
 export function BenchMini({ active }) {
@@ -269,10 +219,6 @@ export default function SeatSelector({ cls, onClose, targetUserId, onSuccess, ad
 
   const isSlow = normalizeDiscipline(cls.discipline ?? cls.classDiscipline ?? cls.tipo) === 'slow'
   const coachFoto = cls.coachAvatarUrl ?? (cls.coachId ? getCoachById(cls.coachId)?.foto ?? null : null)
-  const COLS = 5
-  const totalSeats = cls.cupoMax > 0 ? cls.cupoMax : (isSlow ? 15 : 14)
-  const rows = Math.ceil(totalSeats / COLS)
-  const cols = COLS
   const userId = targetUserId ?? usuario?.id
   const selectedIsoDate = fecha
     ? (fecha instanceof Date ? `${fecha.getFullYear()}-${String(fecha.getMonth()+1).padStart(2,'0')}-${String(fecha.getDate()).padStart(2,'0')}` : String(fecha).slice(0, 10))
@@ -312,7 +258,7 @@ export default function SeatSelector({ cls, onClose, targetUserId, onSuccess, ad
     return isSlow
       ? slowIdFromSpotLabel(mine.spotLabel)
       : strydeIdFromSpotLabel(mine.spotLabel, strydeLayout)
-  }, [viewOnly, rosterQuery.data, usuario?.id, isSlow, strydeLayout])
+  }, [viewOnly, rosterQuery.data, usuario, isSlow, strydeLayout])
 
   const occupied = useMemo(() => {
     if (useRoster) return new Set(Object.keys(occupantMap))

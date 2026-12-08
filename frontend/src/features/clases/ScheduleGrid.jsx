@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { getClassDisplayTime } from '@/utils/classSchedule'
 import styles from './ScheduleGrid.module.css'
 
-const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+
 
 export default function ScheduleGrid({ classes }) {
   if (!classes?.length) return null

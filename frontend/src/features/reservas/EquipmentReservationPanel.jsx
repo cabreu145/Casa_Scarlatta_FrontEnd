@@ -155,10 +155,7 @@ export default function EquipmentReservationPanel({
     activeMembership: resolvedActiveMembership,
   }), [resolvedCreditsBalance, resolvedActiveMembership])
 
-  const selectedSpots = useMemo(
-    () => currentSpots.filter((spot) => selectedSpotIds.includes(Number(spot.spotId))),
-    [currentSpots, selectedSpotIds]
-  )
+
 
   const occurrenceLabel = useMemo(() => formatOccurrenceDateTime({
     occurrenceDate: layoutData?.occurrenceDate ?? layoutData?.occurrence_date,

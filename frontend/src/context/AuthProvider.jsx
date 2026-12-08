@@ -1,4 +1,4 @@
-﻿import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '@/stores/authStore'
@@ -20,7 +20,7 @@ import {
   mapRegisterRequestToApiPayload,
 } from '@/adapters/authAdapter'
 
-const AuthContext = createContext(null)
+import { AuthContext } from './authState'
 const useApiAuth = import.meta.env.VITE_USE_API_AUTH === 'true'
 
 function saveToken(token) {
@@ -37,7 +37,6 @@ export function AuthProvider({ children }) {
     isAuthenticated,
     setUsuario,
     setSession,
-    setLoading,
     logout: storeLogout,
     actualizarPerfil,
     actualizarClasesPaquete,
@@ -321,11 +320,5 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth debe usarse dentro de AuthProvider')
-  return ctx
 }
 

@@ -9,7 +9,7 @@ describe('adminClientsApiUtils', () => {
   it('mapea filtros UI al contrato backend', () => {
     expect(buildAdminClientsApiQuery({ filter: 'Activos' }).status).toBe('active')
     expect(buildAdminClientsApiQuery({ filter: 'Sin paquete' }).membershipStatus).toBe('none')
-    expect(buildAdminClientsApiQuery({ filter: 'Por vencer' }).membershipStatus).toBe('expired')
+    expect(buildAdminClientsApiQuery({ filter: 'Por vencer' }).membershipStatus).toBe('expiring_soon')
     expect(buildAdminClientsApiQuery({ filter: 'Con paquete' }).membershipStatus).toBe('active')
   })
 })

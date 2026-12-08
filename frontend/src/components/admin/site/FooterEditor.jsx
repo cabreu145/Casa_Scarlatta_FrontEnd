@@ -23,24 +23,9 @@ const label = {
   fontWeight: 600,
 }
 
-function clone(value) {
-  if (typeof structuredClone === 'function') return structuredClone(value)
-  return JSON.parse(JSON.stringify(value ?? {}))
-}
 
-function setAtPath(base, path, nextValue) {
-  const root = clone(base)
-  let cursor = root
-  for (let i = 0; i < path.length - 1; i += 1) {
-    const key = path[i]
-    if (!cursor[key] || typeof cursor[key] !== 'object') {
-      cursor[key] = typeof path[i + 1] === 'number' ? [] : {}
-    }
-    cursor = cursor[key]
-  }
-  cursor[path[path.length - 1]] = nextValue
-  return root
-}
+
+
 
 function LinkList({ title, items = [], onChange, canEdit = true }) {
   return (

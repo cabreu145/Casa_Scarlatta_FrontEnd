@@ -16,7 +16,6 @@ import {
   usePosReportQuery,
   useTopClassesReportQuery,
   useUsersReportQuery,
-  usePosSalesQuery,
   useAllSalesForReportQuery,
   useFinanceRecentSalesQuery,
   useSiteConfigurationQuery,
@@ -26,7 +25,7 @@ import {
 } from '@/hooks/useApiQueries'
 import { abrirReportePDF, abrirCortesDetalladoPDF, abrirVentanaPDF, cerrarVentanaPDF, MENSAJE_VENTANA_BLOQUEADA, abrirInventarioDetalladoPDF, abrirFinancieroDetalladoPDF, abrirUsuariosDetalladoPDF } from '@/utils/reportePDF'
 import { buildReportFilename, downloadCsvFromRows, downloadCsvFromBlocks } from '@/utils/reportExport'
-import { exportFinanceCsv } from '@/services/financeApiService'
+
 import { getCashClosingDetail } from '@/services/cashClosingsApiService'
 import styles from '@/styles/dashboard.module.css'
 
@@ -260,20 +259,7 @@ function btnStyle(bg, color) {
   }
 }
 
-function lineItemsFromSummary(finance, rangeLabel) {
-  const summary = finance?.summary ?? {}
-  return [
-    { Concepto: 'Ingresos totales', Monto: summary.salesTotalMxn ?? 0, Detalle: buildSalesBreakdownLabel(summary) },
-    { Concepto: 'Gastos totales', Monto: -(summary.expensesTotalMxn ?? 0), Detalle: `Cortes ${summary.cashClosingsCount ?? 0}` },
-    { Concepto: 'Utilidad neta', Monto: summary.netTotalMxn ?? 0, Detalle: `Rango ${rangeLabel}` },
-    { Concepto: 'Ticket promedio', Monto: summary.averageTicketMxn ?? 0, Detalle: 'Promedio operativo' },
-    { Concepto: 'Efectivo', Monto: summary.paymentMethods?.cashMxn ?? 0, Detalle: 'Método de pago' },
-    { Concepto: 'Tarjeta', Monto: summary.paymentMethods?.cardMxn ?? 0, Detalle: 'Método de pago' },
-    { Concepto: 'Transferencia', Monto: summary.paymentMethods?.transferMxn ?? 0, Detalle: 'Método de pago' },
-    { Concepto: 'Mercado Pago', Monto: summary.paymentMethods?.mercadoPagoMxn ?? 0, Detalle: 'Método de pago' },
-    { Concepto: 'Otro', Monto: summary.paymentMethods?.otherMxn ?? 0, Detalle: 'Método de pago' },
-  ]
-}
+
 
 function usersRowsFromReport(users) {
   return [
@@ -314,22 +300,7 @@ function posRowsFromReport(pos) {
   ]
 }
 
-function coachesRowsFromReport(coaches) {
-  return coaches.flatMap((coach) => {
-    const disciplines = Array.isArray(coach.disciplines) && coach.disciplines.length
-      ? coach.disciplines
-      : [{ discipline: coach.primaryDiscipline || '—', classes_count: coach.classesCount ?? 0 }]
-    return disciplines.map((d, idx) => ({
-      Coach: idx === 0 ? coach.name : '↳',
-      Disciplina: d.discipline || '—',
-      Clases: d.classes_count ?? 0,
-      Reservas: d.reservations_count ?? (idx === 0 ? (coach.reservationsCount ?? 0) : '—'),
-      Asistencias: d.attendance_count ?? (idx === 0 ? (coach.attendanceCount ?? 0) : '—'),
-      'No shows': d.no_show_count ?? (idx === 0 ? (coach.noShowCount ?? 0) : '—'),
-      'Ocupación %': d.average_occupancy_pct ?? (idx === 0 ? (coach.averageOccupancyPct ?? 0) : '—'),
-    }))
-  })
-}
+
 
 function topClassesRowsFromReport(topClasses) {
   return topClasses.map((item) => ({
@@ -342,15 +313,7 @@ function topClassesRowsFromReport(topClasses) {
   }))
 }
 
-function occupancyRowsFromReport(occupancy) {
-  return occupancy.map((item) => ({
-    Disciplina: item.discipline || '—',
-    Ocurrencias: item.occurrencesCount ?? 0,
-    Reservas: item.reservationsCount ?? 0,
-    Capacidad: item.capacityTotal ?? 0,
-    'Ocupación %': item.occupancyPct ?? 0,
-  }))
-}
+
 
 function coachPaymentsRowsFromReport(report = {}) {
   const rows = (report.items ?? []).flatMap((coach) =>
@@ -595,19 +558,8 @@ export default function ReportesApiSection({ inPanel = false }) {
   const siteConfigQuery = useSiteConfigurationQuery({ enabled: true })
   const [financeTransactionsExpanded, setFinanceTransactionsExpanded] = useState(false)
   const [clientRetentionExpanded, setClientRetentionExpanded] = useState(false)
-  const [exportingFinanceType, setExportingFinanceType] = useState(null)
 
-  const handleExportFinanceCsv = async (type) => {
-    setExportingFinanceType(type)
-    try {
-      await exportFinanceCsv({ from, to, type })
-      toast.success('Archivo CSV descargado.')
-    } catch {
-      toast.error('No se pudo exportar el archivo.')
-    } finally {
-      setExportingFinanceType(null)
-    }
-  }
+
 
   const hasError = [financeQuery, usersQuery, packagesQuery, posQuery, coachesQuery, topClassesQuery, occupancyQuery, coachPaymentsQuery]
     .some((query) => Boolean(query.error))
@@ -671,13 +623,13 @@ export default function ReportesApiSection({ inPanel = false }) {
   const coachPayments = coachPaymentsQuery.data ?? { items: [], coachesCount: 0, classesCount: 0, attendanceCount: 0, totalPayMxn: 0, missingRateClasses: 0 }
   const coachPaymentsRows = useMemo(() => coachPaymentsRowsFromReport(coachPayments), [coachPayments])
 
-  const financeRows = useMemo(() => lineItemsFromSummary(finance, label), [finance, label])
+
   const usersRows = useMemo(() => usersRowsFromReport(users), [users])
   const packagesRows = useMemo(() => packagesRowsFromReport(packagesReport), [packagesReport])
   const posRows = useMemo(() => posRowsFromReport(pos), [pos])
-  const coachesRows = useMemo(() => coachesRowsFromReport(coaches), [coaches])
+
   const topClassesRows = useMemo(() => topClassesRowsFromReport(topClasses), [topClasses])
-  const occupancyRows = useMemo(() => occupancyRowsFromReport(occupancy), [occupancy])
+
 
   const siteConfig = siteConfigQuery.data ?? {}
   const siteInfo = {

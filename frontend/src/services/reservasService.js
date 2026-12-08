@@ -11,7 +11,6 @@ import { logReservaCreada, logReservaCancelada } from '@/services/actividadServi
 import {
   emailReservaConfirmada,
   emailReservaCancelada,
-  emailLugarAsignado,
 } from '@/services/emailService'
 import {
   cancelarReservaApi,

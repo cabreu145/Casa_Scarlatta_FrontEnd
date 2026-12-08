@@ -75,7 +75,7 @@ export default function HeroCarousel() {
         if (data.event === 'onStateChange' && data.info === 0) {
           advance()
         }
-      } catch {}
+      } catch { /* El navegador puede bloquear la reproducción automática. */ }
     }
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)

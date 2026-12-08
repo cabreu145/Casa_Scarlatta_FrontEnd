@@ -27,7 +27,7 @@ import styles from './ModalPago.module.css'
 
 const METODOS = ['efectivo', 'tarjeta', 'transferencia']
 
-function ModalPago({ total, items, onPagar, onCerrar }) {
+function ModalPago({ total, onPagar, onCerrar }) {
   const [metodo, setMetodo]           = useState('efectivo')
   const [montoRecibido, setMonto]     = useState('')
   const [confirmando, setConfirmando] = useState(false)

@@ -37,13 +37,15 @@ export default function RecuperarContrasena() {
   const [resetSuccess, setResetSuccess] = useState(false)
   const [formError, setFormError] = useState('')
 
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([token])
+  if (!Object.is(resetInputs1[0], token)) {
+    setResetInputs1([token])
     setFormError('')
     setRequestSent(false)
     setResetSuccess(false)
     setNewPassword('')
     setConfirmPassword('')
-  }, [token])
+  }
 
   useEffect(() => {
     if (!resetSuccess) return undefined

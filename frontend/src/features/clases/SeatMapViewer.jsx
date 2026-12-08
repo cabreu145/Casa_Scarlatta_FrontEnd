@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
-import SeatSelector, { SLOW_MATS, buildStrydeLayout } from './SeatSelector'
+import SeatSelector from './SeatSelector'
+import { SLOW_MATS, buildStrydeLayout } from './seatLayout'
 import { getOccurrenceRosterApi } from '@/services/reservasApiService'
 import { normalizeDiscipline } from '@/utils/discipline'
 import { usePublicCoachesQuery } from '@/hooks/useApiQueries'

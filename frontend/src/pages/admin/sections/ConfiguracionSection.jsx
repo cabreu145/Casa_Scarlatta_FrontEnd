@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useConfiguracionStore, CONFIG_DEFAULTS } from '@/stores/configuracionStore'
 import toast from 'react-hot-toast'
@@ -264,10 +264,8 @@ export default function ConfiguracionSection({ currentUser = null }) {
     return canReadSettings
   }), [canReadEmailConfig, canReadRoles, canReadSettings])
 
-  useEffect(() => {
-    if (visibleTabs.some((tab) => tab.id === tabActivo)) return
-    setTabActivo(visibleTabs[0]?.id ?? '')
-  }, [tabActivo, visibleTabs])
+  const visibleTab = visibleTabs.some((tab) => tab.id === tabActivo) ? tabActivo : (visibleTabs[0]?.id ?? '')
+  if (visibleTab !== tabActivo) setTabActivo(visibleTab)
 
   const actualizarSite = useCallback(async (changes) => {
     if (!canUpdateSettings) {
@@ -294,7 +292,7 @@ export default function ConfiguracionSection({ currentUser = null }) {
             context: 'site_configuration',
             publicIdPrefix: field,
           })
-        } catch (error) {
+        } catch  {
           if (String(file.type ?? '').startsWith('video/')) {
             const legacyError = new Error('El video local aún no está soportado.')
             legacyError.code = 'SITE_VIDEO_UPLOAD_NOT_SUPPORTED'

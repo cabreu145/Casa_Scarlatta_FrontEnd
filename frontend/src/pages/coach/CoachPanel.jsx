@@ -183,26 +183,36 @@ export default function CoachPanel() {
     return d
   }, [inicioSem])
   useEffect(() => {
-    if (!useApiMode || usuario?.rol !== 'coach') return
-    const from = `${inicioSem.getFullYear()}-${String(inicioSem.getMonth() + 1).padStart(2, '0')}-${String(inicioSem.getDate()).padStart(2, '0')}`
-    const to = `${finSem.getFullYear()}-${String(finSem.getMonth() + 1).padStart(2, '0')}-${String(finSem.getDate()).padStart(2, '0')}`
-    let active = true
-    setAgendaLoading(true)
-    setAgendaError(null)
-    getMyCoachAgendaApi({ from, to })
-      .then((agenda) => {
-        if (!active) return
-        setAgendaOccurrences(agenda?.occurrences ?? [])
-      })
-      .catch((err) => {
-        if (!active) return
-        setAgendaOccurrences([])
-        setAgendaError(err?.message ?? 'No se pudo cargar agenda de coach')
-      })
-      .finally(() => {
-        if (active) setAgendaLoading(false)
-      })
-    return () => { active = false }
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiMode || usuario?.rol !== 'coach') return
+        const from = `${inicioSem.getFullYear()}-${String(inicioSem.getMonth() + 1).padStart(2, '0')}-${String(inicioSem.getDate()).padStart(2, '0')}`
+        const to = `${finSem.getFullYear()}-${String(finSem.getMonth() + 1).padStart(2, '0')}-${String(finSem.getDate()).padStart(2, '0')}`
+        let active = true
+        setAgendaLoading(true)
+        setAgendaError(null)
+        getMyCoachAgendaApi({ from, to })
+          .then((agenda) => {
+            if (!active) return
+            setAgendaOccurrences(agenda?.occurrences ?? [])
+          })
+          .catch((err) => {
+            if (!active) return
+            setAgendaOccurrences([])
+            setAgendaError(err?.message ?? 'No se pudo cargar agenda de coach')
+          })
+          .finally(() => {
+            if (active) setAgendaLoading(false)
+          })
+        return () => { active = false }
+      }
+      cleanup = start()
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      cleanup?.()
+    }
   }, [finSem, inicioSem, useApiMode, usuario?.rol])
   const semanaLabel = inicioSem.getMonth() === finSem.getMonth()
     ? `Semana del ${inicioSem.getDate()} al ${finSem.getDate()} de ${MESES[finSem.getMonth()]}`

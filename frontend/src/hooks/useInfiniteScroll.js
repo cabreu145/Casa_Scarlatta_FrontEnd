@@ -15,9 +15,11 @@ export function useInfiniteScroll(items = [], pageSize = 20) {
   const sentinelRef = useRef(null)
 
   // Reset cuando cambia la lista de items
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([items, pageSize])
+  if (visibleCount !== pageSize && (!Object.is(resetInputs1[0], items) || !Object.is(resetInputs1[1], pageSize))) {
+    setResetInputs1([items, pageSize])
     setVisibleCount(pageSize)
-  }, [items, pageSize])
+  }
 
   // IntersectionObserver: carga más cuando el centinela es visible
   useEffect(() => {

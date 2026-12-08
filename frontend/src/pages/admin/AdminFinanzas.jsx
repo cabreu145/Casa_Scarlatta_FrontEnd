@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 import * as XLSX from 'xlsx'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { adminLinks } from './AdminDashboard'
+import { adminLinks } from './adminLinks'
 import { useTransaccionesStore }       from '@/stores/transaccionesStore'
 import { useCortesStore }              from '@/stores/cortesStore'
 import { useAuthStore }                from '@/stores/authStore'
@@ -193,10 +193,10 @@ function Alerta({ tipo, mensaje }) {
 }
 
 export function FinanzasSection({ inPanel = false }) {
-  if (useApiMode) {
-    return <FinanzasApiSection inPanel={inPanel} />
-  }
+  return useApiMode ? <FinanzasApiSection inPanel={inPanel} /> : <FinanzasLocales inPanel={inPanel} />
+}
 
+function FinanzasLocales({ inPanel }) {
   const { transacciones }                                            = useTransaccionesStore()
   const { cortes, ejecutarCorte }                                    = useCortesStore()
   const { usuario }                                                  = useAuthStore()
@@ -211,18 +211,17 @@ export function FinanzasSection({ inPanel = false }) {
   const [modalGasto, setModalGasto]     = useState(false)
   const [modalCorte, setModalCorte]     = useState(false)
   const [formCorte, setFormCorte]       = useState({ turno: 'mañana', montoInicial: '' })
-  const [tick, setTick]                 = useState(0)
+  const [tick, setTick]                 = useState(() => Date.now())
   const [formGasto, setFormGasto]       = useState({ concepto: '', monto: '', tipo: TIPOS_GASTO.OPERATIVO })
   const [filtroCortes, setFiltroCortes] = useState('todo')
-  const [cortesPageDate, setCortesPageDate] = useState(() => hoyLocal())
   const [txExpandidas, setTxExpandidas]     = useState(false)
 
   useEffect(() => {
-    const id = setInterval(() => setTick(t => t + 1), 30_000)
+    const id = setInterval(() => setTick(Date.now()), 30_000)
     return () => clearInterval(id)
   }, [])
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   const kpis = useMemo(
     () => getKpisFinanzas(rango, fechaFin, { fechaDesde, fechaHasta }),
     [transacciones, gastos, rango, fechaFin, fechaDesde, fechaHasta, tick]
@@ -254,7 +253,7 @@ export function FinanzasSection({ inPanel = false }) {
     if (filtroCortes === 'todo') return todos
     if (filtroCortes === 'hoy')    return todos.filter(c => c.fecha === hoyStr)
     if (filtroCortes === 'semana') {
-      const hace7 = hoyLocal(new Date(Date.now() - 7 * 86400000))
+      const hace7 = hoyLocal(new Date(tick - 7 * 86400000))
       return todos.filter(c => c.fecha >= hace7)
     }
     if (filtroCortes === 'mes') {
@@ -277,7 +276,7 @@ export function FinanzasSection({ inPanel = false }) {
 
   const txFiltradas = useMemo(() => {
     const hoy          = hoyLocal()
-    const semanaInicio = hoyLocal(new Date(Date.now() - 7 * 86400000))
+    const semanaInicio = hoyLocal(new Date(tick - 7 * 86400000))
     const mesActual    = mesLocal()
 
     let lista = [...transacciones]
@@ -334,7 +333,7 @@ export function FinanzasSection({ inPanel = false }) {
       )
     }
     return datosCorte
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [transacciones, fechaFin, datosCorte, esFechaFutura])
 
   const yaHayManana    = cortes.some(c => c.fecha === hoy && c.turno === 'mañana')

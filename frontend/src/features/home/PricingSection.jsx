@@ -8,7 +8,6 @@ import { contenidoDePagina } from '@/features/sitioWeb/contenidoSitio'
 import { getMembershipPackagesApi } from '@/services/membershipPackagesApiService'
 import {
   formatPackagePriceLabel,
-  formatPackageCreditsLabel,
   formatPackageShareabilityLabel,
   formatPackageValidityLabel,
   getPackageBenefits,
@@ -48,15 +47,13 @@ export default function PricingSection() {
   const { usuario, isAuthenticated, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const [apiPackages, setApiPackages] = useState([])
-  const [isApiLoading, setIsApiLoading] = useState(false)
+  const [isApiLoading, setIsApiLoading] = useState(useApiPackages)
   const [apiError, setApiError] = useState('')
 
   useEffect(() => {
     if (!useApiPackages) return
     let active = true
 
-    setIsApiLoading(true)
-    setApiError('')
 
     getMembershipPackagesApi()
       .then((items) => {

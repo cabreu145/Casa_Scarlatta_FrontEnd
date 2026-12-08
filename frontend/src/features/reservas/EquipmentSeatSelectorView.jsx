@@ -6,9 +6,8 @@ import {
   TreadMini,
   TreadmillIcon,
   YogaMatIcon,
-  buildStrydeLayout,
-  getRotationBlocks,
 } from '@/features/clases/SeatSelector'
+import { buildStrydeLayout, getRotationBlocks } from '@/features/clases/seatLayout'
 import styles from '@/features/clases/SeatSelector.module.css'
 import {
   getEquipmentSpotKey,
@@ -285,8 +284,6 @@ export default function EquipmentSeatSelectorView({
   classDateTime,
   selectedSpotId,
   selectedSpotIds = [],
-  activeHold,
-  holdCountdown,
   creditsSummary,
   creditsBalance,
   creditsToUse = 0,

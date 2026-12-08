@@ -76,11 +76,13 @@ export default function Navbar() {
     return () => { document.body.style.overflow = '' }
   }, [open])
 
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([location.pathname])
+  if (!Object.is(resetInputs1[0], location.pathname)) {
+    setResetInputs1([location.pathname])
     setOpen(false)
     setDropdownOpen(false)
     setNotificationsOpen(false)
-  }, [location.pathname])
+  }
 
   useEffect(() => {
     if (!dropdownOpen) return

@@ -25,11 +25,7 @@ function normalizePageSize(value, fallback) {
   return Math.min(parsed, MAX_PAGE_SIZE)
 }
 
-function getItems(payload) {
-  if (Array.isArray(payload)) return payload
-  if (Array.isArray(payload?.items)) return payload.items
-  return []
-}
+
 
 export async function getProductsApi({
   page = 1,

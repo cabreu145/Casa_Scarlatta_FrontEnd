@@ -15,7 +15,6 @@
 import { useTransaccionesStore } from '@/stores/transaccionesStore'
 import { useGastosStore }        from '@/stores/gastosStore'
 import { useClasesStore }        from '@/stores/clasesStore'
-import { useReservasStore }      from '@/stores/reservasStore'
 import { useCoachesStore }       from '@/stores/coachesStore'
 import { useTabuladorStore }     from '@/stores/tabuladorStore'
 import { useCortesStore }        from '@/stores/cortesStore'
@@ -229,7 +228,6 @@ export function getDatosCorteHoy() {
  */
 export function getReporteCoaches(periodo = 'mes', incluirPago = true, rangoFecha = null) {
   const { clases }   = useClasesStore.getState()
-  const { reservas } = useReservasStore.getState()
   const { coaches }  = useCoachesStore.getState()
   const tabulador    = useTabuladorStore.getState().tabulador
 

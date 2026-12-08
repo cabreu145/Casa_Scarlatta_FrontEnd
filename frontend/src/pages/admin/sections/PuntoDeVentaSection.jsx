@@ -9,7 +9,6 @@ import SaleConfirmationCard from '@/components/ui/SaleConfirmationCard'
 import PosEntityModal from '../components/PosEntityModal'
 import {
   formatPackageCreditsLabel,
-  formatPackagePriceLabel,
   formatPackageShareabilityLabel,
   formatPackageValidityLabel,
   getPackageDisplayName,
@@ -114,17 +113,11 @@ const METODOS_PAGO = [
 export default function PuntoDeVentaSection({
   paquetes,
   productos,
-  agregarProducto,
-  editarProducto,
-  eliminarProducto,
   cart,
   posFilter,
   setPosFilter,
-  prodModal,
   setProdModal,
-  prodForm,
   setProdForm,
-  confirmarEliminarProd,
   setConfirmarEliminarProd,
   pendingAsignacion,
   cartSubtotal,
@@ -133,11 +126,8 @@ export default function PuntoDeVentaSection({
   addToCart,
   removeFromCart,
   updateCartItemQuantity,
-  updateCartItem,
   clearCart,
   handleCobrar,
-  handleSaveProducto,
-  handleEliminarProducto,
   useApiMode = false,
   isActive = false,
   onIrInventario,
@@ -171,8 +161,8 @@ export default function PuntoDeVentaSection({
   const bogoDebounceRef = useRef(null)
   const [notes, setNotes] = useState('')
   const [saleResult, setSaleResult] = useState(null)
-  const [whatsappPhone, setWhatsappPhone] = useState('')
-  const [whatsappError, setWhatsappError] = useState('')
+  const [, setWhatsappPhone] = useState('')
+  const [, setWhatsappError] = useState('')
   const [productSearch, setProductSearch] = useState('')
   const [salesDateFilter, setSalesDateFilter] = useState(() => hoyLocal())
   const [salesExpanded, setSalesExpanded] = useState(false)
@@ -496,20 +486,7 @@ export default function PuntoDeVentaSection({
     }
   }
 
-  function openWhatsAppShare() {
-    const phone = String(whatsappPhone ?? '').replace(/[^\d]/g, '')
-    if (!phone) {
-      setWhatsappError('Ingresa número telefónico.')
-      return
-    }
-    const ticketUrl = saleResult?.publicTicketUrl || saleResult?.ticketUrl
-    const resolvedTicket = resolveUrl(ticketUrl)
-    const message = encodeURIComponent(
-      `Hola, te compartimos tu ticket de Casa Scarlatta.\n\nFolio: ${saleResult?.folio ?? 'N/D'}\nTotal: ${money(saleResult?.totalMxn ?? 0)}\nTicket: ${resolvedTicket ?? 'N/D'}\n\nGracias por tu compra.`
-    )
-    const whatsappUrl = `https://wa.me/${phone}?text=${message}`
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
-  }
+
 
   const canUseApiCatalog = useApiMode && isActive
 

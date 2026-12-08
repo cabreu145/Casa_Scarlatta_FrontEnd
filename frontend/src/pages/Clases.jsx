@@ -61,11 +61,10 @@ export default function Clases() {
   })
   const [selectedClass, setSelectedClass] = useState(null)
   const [viewMapClass, setViewMapClass] = useState(null) // { cls, occurrenceId, fecha }
-  const isAdminOrCoach = usuario?.rol === 'admin' || usuario?.rol === 'coach'
   const isAdmin = usuario?.rol === 'admin'
   const [viewMode, setViewMode] = useState('day') // 'day' | 'week'
   const [occurrencesByClass, setOccurrencesByClass] = useState({})
-  const [isLoadingClasses, setIsLoadingClasses] = useState(true)
+  const [isLoadingClasses, setIsLoadingClasses] = useState(() => import.meta.env.VITE_USE_API_CLASSES === 'true')
   const [isLoadingOccurrences, setIsLoadingOccurrences] = useState(true)
   const useApiClasses = import.meta.env.VITE_USE_API_CLASSES === 'true'
   const useApiReservations = import.meta.env.VITE_USE_API_RESERVATIONS === 'true'
@@ -114,7 +113,7 @@ export default function Clases() {
   }, [occurrenceRange, useApiClasses, visibleClassIds])
 
   useEffect(() => {
-    if (!useApiClasses) { setIsLoadingClasses(false); setIsLoadingOccurrences(false); return }
+    if (!useApiClasses) return
     let active = true
     const fetchClasses = async (isFirst = false) => {
       try {
@@ -138,35 +137,45 @@ export default function Clases() {
   }, [loadClasesFromApi, useApiClasses])
 
   useEffect(() => {
-    if (!useApiClasses || !visibleClassIds.length) {
-      setOccurrencesByClass({})
-      setIsLoadingOccurrences(false)
-      return
-    }
-    setIsLoadingOccurrences(true)
-    let active = true
-    let isFirst = true
-    let controller = new AbortController()
-    const fetchOccurrences = async () => {
-      controller.abort()
-      controller = new AbortController()
-      try {
-        const data = await getOccurrencesForDateRangeApi(visibleClassIds, { ...occurrenceRange, status: 'programada', signal: controller.signal })
-        if (active) {
-          setOccurrencesByClass(data)
-          if (isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiClasses || !visibleClassIds.length) {
+          setOccurrencesByClass({})
+          setIsLoadingOccurrences(false)
+          return
         }
-      } catch (err) {
-        if (err?.name === 'AbortError') return
-        if (active && isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
+        setIsLoadingOccurrences(true)
+        let active = true
+        let isFirst = true
+        let controller = new AbortController()
+        const fetchOccurrences = async () => {
+          controller.abort()
+          controller = new AbortController()
+          try {
+            const data = await getOccurrencesForDateRangeApi(visibleClassIds, { ...occurrenceRange, status: 'programada', signal: controller.signal })
+            if (active) {
+              setOccurrencesByClass(data)
+              if (isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
+            }
+          } catch (err) {
+            if (err?.name === 'AbortError') return
+            if (active && isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
+          }
+        }
+
+        fetchOccurrences().catch(() => {})
+
+        return () => {
+          active = false
+          controller.abort()
+        }
       }
-    }
-
-    fetchOccurrences().catch(() => {})
-
+      cleanup = start()
+    }, 0)
     return () => {
-      active = false
-      controller.abort()
+      window.clearTimeout(timer)
+      cleanup?.()
     }
   }, [occurrenceRange, useApiClasses, visibleClassIds])
 

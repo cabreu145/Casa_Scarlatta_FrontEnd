@@ -1,3 +1,4 @@
+import { adminLinks } from './adminLinks'
 import { useState, useMemo } from 'react'
 import {
   LayoutDashboard, Users, UserCheck, CalendarDays,
@@ -111,17 +112,7 @@ const TAG_MAP = {
 }
 
 // ── Nav links (shared with other admin pages) ────────────────────────────────
-export const adminLinks = [
-  { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/admin/paquetes',  icon: Package,         label: 'Paquetes'  },
-  { to: '/admin/coaches',   icon: UserCheck,       label: 'Coaches'   },
-  { to: '/admin/clases',    icon: CalendarDays,    label: 'Clases'    },
-  { to: '/admin/usuarios',  icon: Users,           label: 'Usuarios'  },
-  { to: '/admin/finanzas',  icon: DollarSign,      label: 'Finanzas'  },
-  { to: '/admin/gastos',    icon: DollarSign,      label: 'Gastos'    },
-  { to: '/admin/cortes',    icon: DollarSign,      label: 'Cortes'    },
-  { to: '/admin/reportes',  icon: BarChart2,       label: 'Reportes'  },
-]
+
 
 // ── Component ────────────────────────────────────────────────────────────────
 /**

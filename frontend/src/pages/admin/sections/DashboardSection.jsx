@@ -15,7 +15,6 @@ import {
   useFinanceLowStockQuery,
   useFinanceRecentSalesQuery,
 } from '@/hooks/useApiQueries'
-import { exportFinanceCsv } from '@/services/financeApiService'
 import { getPackagePromotionsApi } from '@/services/packagePromotionsApiService'
 import DateNavigator from '@/components/ui/DateNavigator'
 import BarrasProporcion from '@/features/finanzas/BarrasProporcion'
@@ -42,13 +41,7 @@ function subtituloDash(rango, fechaEspec) {
   return 'Todo el historial disponible'
 }
 
-function formatHora(hora) {
-  if (!hora) return '—'
-  const [h, m] = hora.split(':').map(Number)
-  const ampm   = h >= 12 ? 'PM' : 'AM'
-  const h12    = h % 12 || 12
-  return `${h12}:${String(m).padStart(2,'0')} ${ampm}`
-}
+
 
 // ── KPI Card ───────────────────────────────────────────────────────────────
 function KpiCard({ icono, label, valor, cambio, up, onClick }) {
@@ -169,13 +162,12 @@ function DonutReal({ segmentos }) {
   const stroke = 18
   const cx     = 55
   const cy     = 55
-  let acum     = -90
+
 
   const arcos = segmentos.map((seg, i) => {
     const pct      = seg.count / total
     const deg      = pct * 360
-    const start    = acum
-    acum           += deg
+    const start = -90 + segmentos.slice(0, i).reduce((sum, item) => sum + item.count / total * 360, 0)
     const startRad = (start * Math.PI) / 180
     const endRad   = ((start + deg) * Math.PI) / 180
     const x1       = cx + R * Math.cos(startRad)
@@ -330,8 +322,6 @@ function buildDashboardRange(rangoDash, fechaEspecifica) {
 
 export default function DashboardSection({ rangoDash, setRangoDash, showSection, showSectionWithFilter }) {
   const [fechaEspecifica, setFechaEspecifica] = useState(null)
-  const [exportingType, setExportingType] = useState(null)
-  const [exportMessage, setExportMessage] = useState('')
 
   const useApiMode = useApiModeDefault
   const dashboardRange = useMemo(() => buildDashboardRange(rangoDash, fechaEspecifica), [rangoDash, fechaEspecifica])
@@ -357,38 +347,15 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
     enabled: useApiMode,
   })
   const [activePromos, setActivePromos] = useState([])
-  const [promosLoading, setPromosLoading] = useState(false)
+  const [promosLoading, setPromosLoading] = useState(useApiMode)
 
   useEffect(() => {
     if (!useApiMode) return
-    setPromosLoading(true)
     getPackagePromotionsApi({ status: 'active', pageSize: 50 })
       .then((res) => setActivePromos(res.items ?? []))
       .catch(() => setActivePromos([]))
       .finally(() => setPromosLoading(false))
   }, [useApiMode])
-
-  const exportTypes = []
-
-  const handleExportFinanceCsv = async (type) => {
-    if (!useApiMode) return
-    setExportingType(type)
-    setExportMessage('Preparando descarga...')
-    try {
-      await exportFinanceCsv({
-        from: dashboardRange.from,
-        to: dashboardRange.to,
-        type,
-      })
-      setExportMessage('Archivo CSV descargado.')
-    } catch (error) {
-      setExportMessage(error?.status === 401 || error?.status === 403
-        ? 'Sin permisos para exportar.'
-        : 'No se pudo exportar el archivo. Intenta nuevamente.')
-    } finally {
-      setExportingType(null)
-    }
-  }
 
   if (useApiMode) {
     const kpis = financeKpisQuery.data ?? {
@@ -468,26 +435,7 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
               setFechaEspecifica(rango.fecha ?? null)
             }}
           />
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            {exportTypes.map((item) => (
-              <button
-                key={item.type}
-                type="button"
-                className={`${styles.btn} ${styles.btnGhost}`}
-                onClick={() => handleExportFinanceCsv(item.type)}
-                disabled={exportingType === item.type}
-              >
-                {exportingType === item.type ? 'Preparando...' : item.label}
-              </button>
-            ))}
-          </div>
         </div>
-
-        {exportMessage && (
-          <div className={styles.card} style={{ marginBottom: 16, color: 'rgba(255,255,255,0.75)' }}>
-            {exportMessage}
-          </div>
-        )}
         {errorMessage && (
           <div className={styles.card} style={{ marginBottom: 16, color: '#FCA5A5' }}>
             {errorMessage}
@@ -799,6 +747,10 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
     )
   }
 
+  return <DashboardLocal rangoDash={rangoDash} setRangoDash={setRangoDash} fechaEspecifica={fechaEspecifica} setFechaEspecifica={setFechaEspecifica} showSection={showSection} showSectionWithFilter={showSectionWithFilter} />
+}
+
+function DashboardLocal({ rangoDash, setRangoDash, fechaEspecifica, setFechaEspecifica, showSection, showSectionWithFilter }) {
   // Subscribirse a los stores para reactividad
   const { transacciones } = useTransaccionesStore()
   const { usuarios }      = useUsuariosStore()

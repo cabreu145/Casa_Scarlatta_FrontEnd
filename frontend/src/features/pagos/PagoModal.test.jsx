@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import toast from 'react-hot-toast'
+import 'react-hot-toast'
 
 const assignarPaqueteServiceMock = vi.fn()
 const createCheckoutPreferenceMock = vi.fn()
@@ -71,7 +71,7 @@ describe('PagoModal', () => {
     await userEvent.click(screen.getByRole('button', { name: /Continuar a Mercado Pago/i }))
 
     await waitFor(() => {
-      expect(createCheckoutPreferenceMock).toHaveBeenCalledWith({ packageId: 2 })
+      expect(createCheckoutPreferenceMock).toHaveBeenCalledWith({ packageId: 2, promotionId: null, beneficiaryUserId: null })
       expect(assignarPaqueteServiceMock).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('last_payment_external_reference')).toBe('ref123')
       const recent = JSON.parse(localStorage.getItem('recent_payment_references') || '[]')

@@ -10,7 +10,7 @@ import { resolvePackagePurchaseErrorMessage } from '@/utils/packagePurchasePolic
 import s from './PagoModal.module.css'
 
 function readEnvFlag(name) {
-  const value = import.meta.env?.[name] ?? (typeof process !== 'undefined' ? process.env?.[name] : undefined)
+  const value = import.meta.env?.[name]
   return String(value).toLowerCase() === 'true'
 }
 
@@ -24,7 +24,7 @@ export default function PagoModal({ paquete, onClose, onSuccess, noPromo = false
   const [metodo, setMetodo] = useState('tarjeta')
   const [error, setError] = useState('')
   const [loadingCheckout, setLoadingCheckout] = useState(false)
-  const [compartirData, setCompartirData] = useState({ activo: false, participantes: [] })
+  const [compartirData] = useState({ activo: false, participantes: [] })
 
   const activePromotion = noPromo ? null : (paquete?.activePromotion ?? null)
   const isBogo = activePromotion?.type === 'buy_one_get_one'
@@ -144,7 +144,7 @@ export default function PagoModal({ paquete, onClose, onSuccess, noPromo = false
     setStep('procesando')
     await new Promise((r) => setTimeout(r, 2200))
 
-    const resultado = await asignarPaqueteService(usuario.id, paquete, 'online')
+    await asignarPaqueteService(usuario.id, paquete, 'online');
 
     if (compartirData.activo && compartirData.participantes.length > 0 && paquete.clases > 0) {
       const todosIds = [usuario.id, ...compartirData.participantes.map((p) => p.id)]

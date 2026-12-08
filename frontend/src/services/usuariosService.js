@@ -16,7 +16,7 @@ import { ENDPOINTS } from '@/constants/api'
 import { httpPut } from '@/lib/http'
 import { mapBackendUserToFrontendUser } from '@/adapters/authAdapter'
 import { TIPOS_TRANSACCION, TIPOS_NOTIFICACION } from '@/data/mockData'
-import { mockUsers }              from '@/data/mockUsers'
+
 import { fechaLocal }             from '@/utils/fecha'
 
 function normalizeGenderForApi(value) {

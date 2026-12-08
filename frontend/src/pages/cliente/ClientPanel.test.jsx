@@ -325,7 +325,7 @@ describe('ClientPanel payments section', () => {
 
     expect(await screen.findByText(/Notificaciones recientes/i)).toBeInTheDocument()
     expect(await screen.findByText('Reserva confirmada')).toBeInTheDocument()
-    await user.click(screen.getAllByRole('button', { name: /ver todas/i })[0])
+    await user.click(screen.getByText('Notificaciones recientes').parentElement.parentElement.querySelector('button'))
     expect(await screen.findByRole('dialog', { name: /notificaciones/i })).toBeInTheDocument()
   })
 
@@ -496,7 +496,7 @@ describe('ClientPanel payments section', () => {
     await user.clear(nombreInput)
     await user.type(nombreInput, 'Cliente Demo Actualizado')
 
-    const telefonoInput = screen.getByDisplayValue('')
+    const telefonoInput = screen.getByLabelText('Teléfono')
     await user.type(telefonoInput, '5512345678')
 
     await user.selectOptions(screen.getByRole('combobox'), 'femenino')

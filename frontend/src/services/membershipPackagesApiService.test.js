@@ -104,6 +104,8 @@ describe('membershipPackagesApiService', () => {
       benefits: ['Uno', 'Dos'],
       is_shareable: false,
       max_beneficiaries: 0,
+      purchase_once_per_user: false,
+      limit_one_spot_per_occurrence: false,
     })
     expect(httpPut).toHaveBeenCalledWith('/api/v1/memberships/packages/7', expect.objectContaining({
       name: 'Pack Demo',

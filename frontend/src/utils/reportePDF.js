@@ -27,11 +27,7 @@ function hoy() {
   return fmtFecha(hoyLocal())
 }
 
-function esMonto(v) {
-  if (typeof v === 'number') return true
-  if (typeof v !== 'string') return false
-  return /^\$?\d[\d,. ]*$/.test(String(v).trim())
-}
+
 
 function parseMonto(v) {
   if (typeof v === 'number') return v
@@ -488,7 +484,7 @@ function construirHTML({ tipo, titulo, datos, periodo, landscape = false, siteIn
 
   // --- Dividir filas en páginas ---
   // Las filas de totales (total-row) van siempre al final de la última página
-  const totalRows = []
+
   const dataRows  = datos?.length ? [...datos] : []
 
   // Separar filas normales de filas de totales (que tienen Concepto en mayúscula como "INGRESOS")

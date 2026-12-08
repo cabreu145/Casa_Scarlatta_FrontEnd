@@ -18,7 +18,7 @@ import { usePaquetesStore }      from '@/stores/paquetesStore'
 import { useTransaccionesStore } from '@/stores/transaccionesStore'
 import { useListaEsperaStore }   from '@/stores/listaEsperaStore'
 import { useFinancialStateStore } from '@/stores/financialStateStore'
-import { reservarClase, cancelarReserva } from '@/services/reservasService'
+import {  cancelarReserva } from '@/services/reservasService'
 import { editarPerfilService }            from '@/services/usuariosService'
 import { getPublicClassesByDate, getReservationOccurrenceDate, isPublished } from '@/services/classService'
 import { getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
@@ -187,8 +187,6 @@ export default function ClientPanel() {
     financialState,
     creditsBalance,
     activeMembership,
-    creditMovements,
-    transactions,
     isLoading: isFinancialStateLoading,
     error: financialStateError,
     loadFinancialState,
@@ -197,13 +195,13 @@ export default function ClientPanel() {
   const useApiAuth = import.meta.env.VITE_USE_API_AUTH === 'true'
   const useApiClasses = import.meta.env.VITE_USE_API_CLASSES === 'true'
   const useApiReservations = import.meta.env.VITE_USE_API_RESERVATIONS === 'true'
-  const useApiWaitlist = import.meta.env.VITE_USE_API_WAITLIST === 'true'
+  import.meta.env.VITE_USE_API_WAITLIST === 'true';
   const useApiFinancialState = useApiAuth && useApiReservations
   const queryClient = useQueryClient()
   const sectionQuery = new URLSearchParams(location.search).get('section')
   const packageIdQuery = new URLSearchParams(location.search).get('packageId')
   const noPromoQuery = new URLSearchParams(location.search).get('noPromo') === 'true'
-  const [activeSection, setActiveSection] = useState(sectionQuery === 'pagos' ? 'pagos' : 'inicio')
+  const [activeSection, setActiveSection] = useState(sectionQuery || 'inicio')
   const [financialHistoryPage, setFinancialHistoryPage] = useState(1)
   const [loadedCreditMovements, setLoadedCreditMovements] = useState([])
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -275,15 +273,7 @@ export default function ClientPanel() {
   const [isLoadingOccurrences, setIsLoadingOccurrences] = useState(false)
   const [financialRefreshTick, setFinancialRefreshTick] = useState(0)
   const [misClasesPage, setMisClasesPage] = useState(1)
-  const [apiCreditMovementsPageLegacy, setApiCreditMovementsPageLegacy] = useState({
-    items: [],
-    page: 1,
-    pageSize: 8,
-    total: 0,
-    totalPages: 1,
-    isLoading: false,
-    error: null,
-  })
+
   const weekDays = useMemo(() => buildWeek(weekOff), [weekOff])
   const resWeekDays = useMemo(() => buildWeek(resWeekOff), [resWeekOff])
   const selectedReservarDay = resWeekDays[resDayIdx] ?? null
@@ -327,14 +317,18 @@ export default function ClientPanel() {
     setFinancialRefreshTick((tick) => tick + 1)
   }, [financialHistoryPage, queryClient, useApiFinancialState])
 
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([activeMembershipId])
+  if (!Object.is(resetInputs1[0], activeMembershipId)) {
+    setResetInputs1([activeMembershipId])
     setFinancialHistoryPage(1)
     setLoadedCreditMovements([])
-  }, [activeMembershipId])
+  }
 
-  useEffect(() => {
-    const incoming = creditMovementsQuery.data?.items
-    if (!Array.isArray(incoming)) return
+  const incoming = creditMovementsQuery.data?.items
+  const creditPageSignature = JSON.stringify([activeMembershipId, financialHistoryPage, incoming])
+  const [loadedCreditPageSignature, setLoadedCreditPageSignature] = useState(null)
+  if (Array.isArray(incoming) && loadedCreditPageSignature !== creditPageSignature) {
+    setLoadedCreditPageSignature(creditPageSignature)
     setLoadedCreditMovements((current) => {
       const unique = new Map()
       if (financialHistoryPage > 1) {
@@ -343,7 +337,7 @@ export default function ClientPanel() {
       incoming.forEach((movement) => unique.set(String(movement.movementId ?? movement.id), movement))
       return [...unique.values()]
     })
-  }, [creditMovementsQuery.data?.items, financialHistoryPage])
+  }
   const apiClassIdsSignature = useMemo(
     () => clases
       .filter(isPublished)
@@ -369,11 +363,11 @@ export default function ClientPanel() {
     return () => { document.body.style.overflow = '' }
   }, [isSidebarOpen])
 
-  useEffect(() => {
-    if (sectionQuery && sectionQuery !== activeSection) {
-      setActiveSection(sectionQuery)
-    }
-  }, [activeSection, sectionQuery])
+  const [previousSectionQuery, setPreviousSectionQuery] = useState(sectionQuery)
+  if (previousSectionQuery !== sectionQuery) {
+    setPreviousSectionQuery(sectionQuery)
+    if (sectionQuery) setActiveSection(sectionQuery)
+  }
 
   useEffect(() => {
     if (!useApiClasses) return
@@ -434,43 +428,50 @@ export default function ClientPanel() {
     if (useApiFinancialState || activeSection !== 'pagos' || usuario?.rol !== 'cliente') return
   }, [activeSection, useApiFinancialState, usuario?.rol])
 
-  useEffect(() => {
-    if (!sectionQuery) return
-    if (sectionQuery === 'pagos' && activeSection !== 'pagos') {
-      setActiveSection('pagos')
-    }
-  }, [activeSection, sectionQuery])
 
-  useEffect(() => {
+
+  const [resetInputs2, setResetInputs2] = useState([packageIdQuery])
+  if (!Object.is(resetInputs2[0], packageIdQuery)) {
+    setResetInputs2([packageIdQuery])
     setSelectedPackageId(packageIdQuery ?? null)
-  }, [packageIdQuery])
+  }
 
   useEffect(() => {
-    if (!useApiClasses || activeSection !== 'reservar' || !clases.length) {
-      if (activeSection !== 'reservar') setOccurrencesByClass({})
-      return
-    }
-    const selectedDate = selectedReservarDay?.isoDate
-    if (!selectedDate) return
-    setIsLoadingOccurrences(true)
-    let active = true
-    let controller = new AbortController()
-    const classIds = Array.from(new Set(clases.filter(isPublished).map((c) => c.id)))
-    const fetchOccurrences = async () => {
-      controller.abort()
-      controller = new AbortController()
-      try {
-        const data = await getOccurrencesForDateRangeApi(classIds, { from: selectedDate, to: selectedDate, signal: controller.signal })
-        if (active) { setOccurrencesByClass(data); setIsLoadingOccurrences(false) }
-      } catch (err) {
-        if (err?.name === 'AbortError') return
-        if (active) setIsLoadingOccurrences(false)
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiClasses || activeSection !== 'reservar' || !clases.length) {
+          if (activeSection !== 'reservar') setOccurrencesByClass({})
+          return
+        }
+        const selectedDate = selectedReservarDay?.isoDate
+        if (!selectedDate) return
+        setIsLoadingOccurrences(true)
+        let active = true
+        let controller = new AbortController()
+        const classIds = Array.from(new Set(clases.filter(isPublished).map((c) => c.id)))
+        const fetchOccurrences = async () => {
+          controller.abort()
+          controller = new AbortController()
+          try {
+            const data = await getOccurrencesForDateRangeApi(classIds, { from: selectedDate, to: selectedDate, signal: controller.signal })
+            if (active) { setOccurrencesByClass(data); setIsLoadingOccurrences(false) }
+          } catch (err) {
+            if (err?.name === 'AbortError') return
+            if (active) setIsLoadingOccurrences(false)
+          }
+        }
+        fetchOccurrences().catch(() => {})
+        return () => {
+          active = false
+          controller.abort()
+        }
       }
-    }
-    fetchOccurrences().catch(() => {})
+      cleanup = start()
+    }, 0)
     return () => {
-      active = false
-      controller.abort()
+      window.clearTimeout(timer)
+      cleanup?.()
     }
   }, [activeSection, apiClassIdsSignature, selectedReservarDay?.isoDate, useApiClasses])
 
@@ -519,8 +520,9 @@ export default function ClientPanel() {
   )
 
   // Estado del formulario de perfil
-  const [perfilForm, setPerfilForm] = useState(null)   // se inicializa al abrir la secciÃ³n
+  const [perfilBorrador, setPerfilForm] = useState(null)
   const [isPerfilDirty, setIsPerfilDirty] = useState(false)
+  const perfilForm = isPerfilDirty && perfilBorrador ? perfilBorrador : buildPerfilFormFromUser(perfilCompleto)
   const [guardandoPerfil, setGuardandoPerfil] = useState(false)
 
   function initPerfilForm() {
@@ -529,11 +531,6 @@ export default function ClientPanel() {
     setIsPerfilDirty(false)
   }
 
-  useEffect(() => {
-    if (!perfilCompleto) return
-    if (isPerfilDirty && perfilForm) return
-    setPerfilForm(buildPerfilFormFromUser(perfilCompleto))
-  }, [isPerfilDirty, perfilCompleto])
 
   async function handleGuardarPerfil(e) {
     e.preventDefault()
@@ -599,19 +596,21 @@ export default function ClientPanel() {
   )
   const normalizedFinancialHistoryPage = clampPage(financialHistoryPage, paginatedFinancialHistory.totalPages)
 
-  useEffect(() => {
     if (financialHistoryPage !== normalizedFinancialHistoryPage) {
       setFinancialHistoryPage(normalizedFinancialHistoryPage)
     }
-  }, [financialHistoryPage, normalizedFinancialHistoryPage])
 
-  useEffect(() => {
+  const [resetInputs3, setResetInputs3] = useState([useApiFinancialState, historialMovimientosCredito.length, historialPagos.length])
+  if (!Object.is(resetInputs3[0], useApiFinancialState) || !Object.is(resetInputs3[1], historialMovimientosCredito.length) || !Object.is(resetInputs3[2], historialPagos.length)) {
+    setResetInputs3([useApiFinancialState, historialMovimientosCredito.length, historialPagos.length])
     setFinancialHistoryPage(1)
-  }, [useApiFinancialState, historialMovimientosCredito.length, historialPagos.length])
+  }
 
-  useEffect(() => {
+  const [resetInputs4, setResetInputs4] = useState([misClasesStatusFilter, weekOff])
+  if (!Object.is(resetInputs4[0], misClasesStatusFilter) || !Object.is(resetInputs4[1], weekOff)) {
+    setResetInputs4([misClasesStatusFilter, weekOff])
     setMisClasesPage(1)
-  }, [misClasesStatusFilter, weekOff])
+  }
 
   useEffect(() => {
     if (useApiFinancialState || usuario?.rol !== 'cliente') return
@@ -667,9 +666,9 @@ export default function ClientPanel() {
   const confirmadas   = reservasUsuario.filter((r) => r.estado === 'confirmada').length
   const canceladas    = reservasUsuario.filter((r) => r.estado === 'cancelada').length
   const noAsistio     = reservasUsuario.filter((r) => r.estado === 'no_asistio').length
-  const clamasTomadas = reservasUsuario.filter(
+  reservasUsuario.filter(
     (r) => r.estado === 'completada' || r.estado === 'no_asistio'
-  ).length
+  ).length;
 
   // Métricas de progreso mensual
   // [BACKEND] -> GET /api/usuarios/:id/progreso?mes=YYYY-MM
@@ -787,16 +786,7 @@ export default function ClientPanel() {
     }
   }
 
-  async function handleReserveClass(av) {
-    if (!usuario?.id) return
-    const resultado = await reservarClase(usuario.id, av.id, null, av.occurrenceId ?? av._raw?.occurrenceId ?? null)
-    if (!resultado.ok) {
-      toast.error(resultado.error)
-      return
-    }
-    toast.success('Tu reserva quedó confirmada. Revisa tu correo con los detalles 📧')
-    goTo('clases')
-  }
+
 
   async function handleUnirseListaEspera(av) {
     if (!usuario?.id) return
@@ -1632,7 +1622,7 @@ export default function ClientPanel() {
                       value={perfilForm?.nombreCompleto ?? ''}
                       onChange={(e) => {
                         setIsPerfilDirty(true)
-                        setPerfilForm((p) => ({ ...(p ?? {}), nombreCompleto: e.target.value }))
+                        setPerfilForm((p) => ({ ...(p ?? perfilForm), nombreCompleto: e.target.value }))
                       }}
                     />
                   </div>
@@ -1652,7 +1642,7 @@ export default function ClientPanel() {
                         value={perfilForm?.telefono ?? ''}
                         onChange={(e) => {
                           setIsPerfilDirty(true)
-                          setPerfilForm((p) => ({ ...(p ?? {}), telefono: e.target.value }))
+                          setPerfilForm((p) => ({ ...(p ?? perfilForm), telefono: e.target.value }))
                         }}
                       />
                     </div>
@@ -1664,7 +1654,7 @@ export default function ClientPanel() {
                         value={perfilForm?.genero ?? 'prefiero_no_decir'}
                         onChange={(e) => {
                           setIsPerfilDirty(true)
-                          setPerfilForm((p) => ({ ...(p ?? {}), genero: e.target.value }))
+                          setPerfilForm((p) => ({ ...(p ?? perfilForm), genero: e.target.value }))
                         }}
                       >
                         <option value="masculino">Masculino</option>

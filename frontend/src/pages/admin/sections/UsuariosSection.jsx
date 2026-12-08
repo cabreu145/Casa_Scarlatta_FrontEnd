@@ -23,7 +23,6 @@ function Tag({ color, children }) {
 
 export default function UsuariosSection({
   usuarios,
-  paquetes,
   usersFilter,
   setUsersFilter,
   usersSearch,

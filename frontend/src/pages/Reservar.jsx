@@ -145,15 +145,16 @@ export default function Reservar() {
 
   const selectedClassFromQuery = searchParams.get('classId')
 
-  useEffect(() => {
-    if (!selectedClassFromQuery || !filteredClasses.length) return
-    const found = filteredClasses.find((cls) => String(cls.id) === String(selectedClassFromQuery))
-    if (found) {
-      setSelectedClass(found)
-      const salaKey = resolveClassSalaKey(found)
+  const classFromUrl = filteredClasses.find((cls) => String(cls.id) === String(selectedClassFromQuery))
+  const [previousUrlClass, setPreviousUrlClass] = useState(null)
+  if (classFromUrl !== previousUrlClass) {
+    setPreviousUrlClass(classFromUrl)
+    if (classFromUrl) {
+      setSelectedClass(classFromUrl)
+      const salaKey = resolveClassSalaKey(classFromUrl)
       if (salaKey) setSelectedSalaKey(salaKey)
     }
-  }, [filteredClasses, selectedClassFromQuery])
+  }
 
   const selectedSala = SALAS.find((sala) => sala.key === selectedSalaKey) ?? null
   const selectedClassTimeToken = getClassTimeToken(selectedClass)

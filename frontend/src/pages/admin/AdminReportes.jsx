@@ -18,10 +18,9 @@ import { useState, useMemo } from 'react'
 import * as XLSX from 'xlsx'
 import toast from 'react-hot-toast'
 import DashboardLayout from '@/components/layout/DashboardLayout'
-import { adminLinks }          from './AdminDashboard'
+import { adminLinks }          from './adminLinks'
 import DateNavigator           from '@/components/ui/DateNavigator'
 import { useClasesStore }      from '@/stores/clasesStore'
-import { useCoachesStore }     from '@/stores/coachesStore'
 import { useTransaccionesStore } from '@/stores/transaccionesStore'
 import { useTabuladorStore }   from '@/stores/tabuladorStore'
 import { usePaquetesStore }    from '@/stores/paquetesStore'
@@ -129,7 +128,6 @@ function exportarExcelFinanciero(datos, nombre) {
 // ── Datos para cada reporte ───────────────────────────────────────────────────
 function useReporteData(periodoReporte = { tipo: 'todos' }) {
   const { clases }             = useClasesStore()
-  const { coaches }            = useCoachesStore()
   const { transacciones }      = useTransaccionesStore()
   const { paquetes: catalogo } = usePaquetesStore()
   const { usuarios: todos }    = useUsuariosStore()
@@ -138,7 +136,8 @@ function useReporteData(periodoReporte = { tipo: 'todos' }) {
   const clientes               = useApiMode ? apiClientes : mockUsers.filter(u => u.rol === 'cliente')
 
   const hoy    = new Date().toISOString().split('T')[0]
-  const semana = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0]
+  const [fechaActual] = useState(() => Date.now())
+  const semana = new Date(fechaActual - 7 * 86400000).toISOString().split('T')[0]
   const mes    = hoy.slice(0, 7)
 
   const txFiltradas = useMemo(() => transacciones.filter(tx => {
@@ -756,12 +755,11 @@ function TablaCoaches({ periodo, setPeriodo }) {
 
 // ═════════════════════════════════════════════════════════════════════════════
 export function ReportesSection({ inPanel = false }) {
-  if (useApiMode) {
-    return <ReportesApiSection inPanel={inPanel} />
-  }
+  return useApiMode ? <ReportesApiSection inPanel={inPanel} /> : <ReportesLocales inPanel={inPanel} />
+}
 
+function ReportesLocales({ inPanel }) {
   const { clases }           = useClasesStore()
-  const { transacciones }    = useTransaccionesStore()
   const [periodoCoach, setPeriodoCoach]     = useState('mes')
   const [periodoReporte, setPeriodoReporte] = useState({ tipo: 'todos' })
   const [navKey, setNavKey]                 = useState(0)

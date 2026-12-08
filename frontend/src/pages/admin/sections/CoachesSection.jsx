@@ -1,4 +1,4 @@
-import toast from 'react-hot-toast'
+import 'react-hot-toast'
 import { resolveCoachAvatarUrl } from '@/adapters/coachAdapter'
 import CoachAvatar from '@/components/common/CoachAvatar'
 import styles from '../AdminPanel.module.css'

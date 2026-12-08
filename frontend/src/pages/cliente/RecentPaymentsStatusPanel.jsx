@@ -165,7 +165,7 @@ export default function RecentPaymentsStatusPanel({ enabled, onFinancialRefreshR
         queryKey: queryKeys.myPayments({ page, pageSize, status: statusFilter === 'all' ? 'all' : statusFilter }),
       })
       return statusData
-    } catch (err) {
+    } catch  {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.myPayments({ page, pageSize, status: statusFilter === 'all' ? 'all' : statusFilter }),
       })

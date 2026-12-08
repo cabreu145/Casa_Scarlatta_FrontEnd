@@ -204,7 +204,7 @@ function LoginForm({ redirect }) {
   )
 }
 
-function RegisterForm({ onSuccess, LegalModal: Modal }) {
+function RegisterForm({  LegalModal: Modal }) {
   const { register } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({

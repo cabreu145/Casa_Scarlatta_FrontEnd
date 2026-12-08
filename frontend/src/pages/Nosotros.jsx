@@ -27,14 +27,12 @@ export default function Nosotros() {
   const [current, setCurrent] = useState(0)
   const [filtro, setFiltro] = useState('Todas')
   const [publicCoaches, setPublicCoaches] = useState([])
-  const [loadingPublicCoaches, setLoadingPublicCoaches] = useState(false)
+  const [loadingPublicCoaches, setLoadingPublicCoaches] = useState(useApiMode)
   const [publicCoachesError, setPublicCoachesError] = useState('')
 
   useEffect(() => {
     if (!useApiMode) return
     let active = true
-    setLoadingPublicCoaches(true)
-    setPublicCoachesError('')
     getPublicCoachesApi()
       .then((items) => {
         if (!active) return

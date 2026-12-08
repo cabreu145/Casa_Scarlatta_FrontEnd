@@ -191,7 +191,7 @@ describe('useApiQueries - asientos/holds/reservas (P0)', () => {
       })
     })
 
-    expect(cancelarReservaApi).toHaveBeenCalledWith(77)
+    expect(cancelarReservaApi).toHaveBeenCalledWith(77, { reason: undefined, refundCredit: undefined })
     expectAllInvalidated(queryClient, keys)
   })
 

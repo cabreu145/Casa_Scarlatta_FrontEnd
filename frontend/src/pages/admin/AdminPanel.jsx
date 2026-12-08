@@ -1,4 +1,4 @@
-﻿import { useCallback, useState, useRef, useMemo, useEffect } from 'react'
+import { useCallback, useState, useRef, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import PasswordInput from '@/components/ui/PasswordInput'
 import CreditMovementsGroupedList from '@/components/financial/CreditMovementsGroupedList'
@@ -22,12 +22,11 @@ import RecordatoriosSection from '@/features/recordatorios/RecordatoriosSection'
 import RecepcionInicioSection from '@/features/recepcion/RecepcionInicioSection'
 import ModalPago from '../../features/pagos/ModalPago'
 import {
-  logReservaCreada, logReservaCancelada, logUsuarioNuevo,
-  logPaqueteVendido, logInsumoVendido, logCorteCaja,
-  logClaseCreada, logClaseEliminada,
+   logUsuarioNuevo,
+  logClaseCreada,
   logCoachAgregado, logCoachEliminado,
 } from '@/services/actividadService'
-import { procesarVentaService, getDailyIncome, getIncomeByCategory } from '../../services/ventaService'
+import { procesarVentaService } from '../../services/ventaService'
 import { crearCoachService } from '@/services/coachesService'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -35,7 +34,6 @@ import toast from 'react-hot-toast'
 import styles from './AdminPanel.module.css'
 import { useTransaccionesStore }       from '@/stores/transaccionesStore'
 import { useGastosStore, TIPOS_GASTO } from '@/stores/gastosStore'
-import { useCortesStore }              from '@/stores/cortesStore'
 import { useAuthStore }                from '@/stores/authStore'
 import { useCoachesStore }   from '@/stores/coachesStore'
 import { useProductosStore } from '@/stores/productosStore'
@@ -44,7 +42,7 @@ import { useReservasStore }    from '@/stores/reservasStore'
 import { usePaquetesStore }    from '@/stores/paquetesStore'
 import { useUsuariosStore }    from '@/stores/usuariosStore'
 import { useListaEsperaStore } from '@/stores/listaEsperaStore'
-import { reservarClase as reservarClaseService, reservarCortesia as reservarCortesiaService, cancelarReserva as cancelarReservaService, eliminarClaseConReservas, marcarNoAsistio } from '@/services/reservasService'
+import { reservarClase as reservarClaseService, reservarCortesia as reservarCortesiaService, cancelarReserva as cancelarReservaService, marcarNoAsistio } from '@/services/reservasService'
 import { borrarCoachService } from '@/services/coachesService'
 import { useDisciplinasStore } from '@/stores/disciplinasStore'
 import SeatSelector from '@/features/clases/SeatSelector'
@@ -75,11 +73,7 @@ import { getClassDisplayTime } from '@/utils/classSchedule'
 import {
   formatPackagePriceLabel,
   formatPackageCreditsLabel,
-  formatPackageShareabilityLabel,
-  formatPackageValidityLabel,
-  getPackageBenefits,
   getPackageDisplayName,
-  getPackageCredits,
 } from '@/utils/packageDisplay'
 import {
   canReserveAnotherSpotInOccurrence,
@@ -118,7 +112,6 @@ import {
   canAccessAdminSection,
   hasAnyPermission,
   hasPermission,
-  isRole,
 } from '@/auth/permissions'
 import {
   adjustClientCreditsApi,
@@ -126,7 +119,6 @@ import {
   createClientApi,
   deleteClientApi,
   getClientByIdApi,
-  getClientsPaginatedApi,
   updateClientApi,
 } from '@/services/clientsApiService'
 import { buildClientApiPayload, validateClientApiPayload } from './clientApiPayload'
@@ -175,17 +167,7 @@ function resolveSelectedClassId(value = {}) {
 // ── adminLinks export (used by other admin pages) ────────────────────────────
 import { LayoutDashboard, Users, UserCheck, CalendarDays, Package, BarChart2, DollarSign, Menu, X, Home, LogOut, ChevronDown } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-export const adminLinks = [
-  { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/admin/paquetes',  icon: Package,         label: 'Paquetes'  },
-  { to: '/admin/coaches',   icon: UserCheck,       label: 'Coaches'   },
-  { to: '/admin/clases',    icon: CalendarDays,    label: 'Clases'    },
-  { to: '/admin/usuarios',  icon: Users,           label: 'Usuarios'  },
-  { to: '/admin/finanzas',  icon: DollarSign,      label: 'Finanzas'  },
-  { to: '/admin/gastos',    icon: DollarSign,      label: 'Gastos'    },
-  { to: '/admin/cortes',    icon: DollarSign,      label: 'Cortes'    },
-  { to: '/admin/reportes',  icon: BarChart2,       label: 'Reportes'  },
-]
+
 
 // ── Section metadata ─────────────────────────────────────────────────────────
 const SECTIONS = {
@@ -269,20 +251,7 @@ function resolveMembershipErrorMessage(error) {
   return raw || 'No se pudo actualizar la membres?a compartida.'
 }
 
-function resolveClass409Message(error) {
-  const code = String(error?.code ?? '').trim()
-  const raw = String(error?.message ?? '').trim()
-  if (code === 'CLASS_CAPACITY_BELOW_CURRENT_RESERVATIONS') {
-    return 'No se puede cambiar la disciplina porque una o más ocurrencias futuras ya tienen más reservas que el nuevo cupo.'
-  }
-  if (code === 'CLASS_HAS_ACTIVE_HOLDS') {
-    return 'No se puede cambiar la disciplina porque hay lugares apartados temporalmente. Espera a que expiren o libera los holds antes de editar.'
-  }
-  if (code === 'CLASS_SPOTS_NOT_CONFIGURED') {
-    return 'No hay lugares configurados para esta disciplina.'
-  }
-  return raw || 'No se pudo actualizar la clase.'
-}
+
 
 // ── Main component ───────────────────────────────────────────────────────────
 export default function AdminPanel({ initialSection = 'dashboard' }) {
@@ -302,21 +271,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const clientsBadgeQuery = useAdminClientsActiveCountQuery({ enabled: useApiClients })
   const [apiCoaches, setApiCoaches] = useState([])
   const [apiCoachList, setApiCoachList] = useState([])
-  const [apiCoachesLoading, setApiCoachesLoading] = useState(false)
-  const [apiCoachesError, setApiCoachesError] = useState('')
+  const [, setApiCoachesLoading] = useState(false)
+  const [, setApiCoachesError] = useState('')
   const [apiCoachListLoading, setApiCoachListLoading] = useState(false)
   const [apiCoachListError, setApiCoachListError] = useState('')
   const [coachesSearch, setCoachesSearch] = useState('')
   const [coachesStatus, setCoachesStatus] = useState('Todos')
-  const [coachesRefreshToken, setCoachesRefreshToken] = useState(0)
+  const [coachesRefreshToken] = useState(0)
   const [clasesRefreshToken, setClasesRefreshToken] = useState(0)
-  const [apiClients, setApiClients] = useState([])
-  const [apiClientsLoading, setApiClientsLoading] = useState(false)
-  const [apiClientsError, setApiClientsError] = useState('')
-  const [apiClientsTotal, setApiClientsTotal] = useState(0)
   const [apiClientsPage, setApiClientsPage] = useState(1)
-  const [apiClientsRefreshToken, setApiClientsRefreshToken] = useState(0)
-  const [apiClientDetailLoading, setApiClientDetailLoading] = useState(false)
+
+
   const [apiPackages, setApiPackages] = useState([])
   const [apiPackagesLoading, setApiPackagesLoading] = useState(false)
   const [apiPackagesError, setApiPackagesError] = useState('')
@@ -324,14 +289,14 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const [apiPackagesPage, setApiPackagesPage] = useState(1)
   const [apiPackagesSearch, setApiPackagesSearch] = useState('')
   const [apiPackagesStatus, setApiPackagesStatus] = useState('active')
-  const [apiPackagesRefreshToken, setApiPackagesRefreshToken] = useState(0)
+  const [apiPackagesRefreshToken] = useState(0)
   const [rangoDash, setRangoDash]         = useState('mes')
   const [modalPago, setModalPago]         = useState(false)
-  const { coaches, agregarCoach, editarCoach, eliminarCoach } = useCoachesStore()
+  const { coaches, editarCoach, eliminarCoach } = useCoachesStore()
   const { productos, agregarProducto,
           editarProducto, eliminarProducto }               = useProductosStore()
   const { clases, agregarClase, editarClase, loadClasesFromApi } = useClasesStore()
-  const { reservas: todasReservas, getReservasByClase } = useReservasStore()
+  const { reservas: todasReservas } = useReservasStore()
   const { paquetes, agregarPaquete, editarPaquete, eliminarPaquete, marcarDestacado } = usePaquetesStore()
   const { usuarios, agregarUsuario, editarUsuario, eliminarUsuario } = useUsuariosStore()
   const { getPorClase: getListaEspera } = useListaEsperaStore()
@@ -339,7 +304,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
 
   // ── Finanzas stores ──────────────────────────────────────────────────────────
   const { transacciones }                                               = useTransaccionesStore()
-  const { cortes, ejecutarCorte }                                       = useCortesStore()
   const { usuario }                                                     = useAuthStore()
   const { logout }                                                      = useAuth()
 
@@ -376,42 +340,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     toast.success('Sesión cerrada. ¡Hasta pronto!')
     navigate('/', { replace: true })
   }
-  const { gastos, registrarGasto, eliminarGasto }                       = useGastosStore()
+  const { registrarGasto }                       = useGastosStore()
 
   // ── Finanzas state ───────────────────────────────────────────────────────────
-  const [rangoFin,   setRangoFin]   = useState('mes')
   const [modalGasto, setModalGasto] = useState(false)
   const [formGasto,  setFormGasto]  = useState({ concepto: '', monto: '', tipo: TIPOS_GASTO.OPERATIVO })
-
-  // ── Finanzas computed ────────────────────────────────────────────────────────
-  const finHoy = new Date().toISOString().split('T')[0]   // 'YYYY-MM-DD' UTC
-
-  // Filtra por rango usando comparación de strings para evitar problemas de zona horaria
-  function filtrarPorRango(arr, rango, campo = 'fecha') {
-    const hoy     = finHoy
-    const semana  = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-    const mesActual = hoy.slice(0, 7) // 'YYYY-MM'
-    return arr.filter(item => {
-      const f = item[campo] ?? ''
-      if (rango === 'dia')    return f === hoy
-      if (rango === 'semana') return f >= semana
-      return f.slice(0, 7) === mesActual
-    })
-  }
-
-  const txFin = useMemo(() =>
-    filtrarPorRango(transacciones, rangoFin)
-      .sort((a, b) => (b.fecha > a.fecha ? 1 : -1)),
-    [transacciones, rangoFin, finHoy]
-  )
-
-  const finTotalIngresos = useMemo(() => txFin.filter(tx => tx.monto > 0).reduce((s, tx) => s + tx.monto, 0), [txFin])
-  const finTicketProm    = txFin.length > 0 ? Math.round(finTotalIngresos / txFin.length) : 0
-  const finIngresosDia   = useMemo(() => getDailyIncome(),                             [transacciones])
-  const finGastosRango   = useMemo(() => filtrarPorRango(gastos, rangoFin),            [gastos, rangoFin, finHoy])
-  const finGastosTotales = useMemo(() => finGastosRango.reduce((s, g) => s + g.monto, 0), [finGastosRango])
-  const finUtilidad      = finTotalIngresos - finGastosTotales
-  const yaHayCorteHoy    = cortes.some(c => c.fecha === finHoy)
 
   const [cart, setCart]                   = useState([])
   const [posFilter, setPosFilter]         = useState('Todos')
@@ -436,16 +369,12 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const apiClientsTotalFromQuery = adminClientsQuery.data?.total ?? 0
   const apiClientsLoadingFromQuery = adminClientsQuery.isLoading
   const apiClientsErrorFromQuery = adminClientsQuery.error?.message ?? ''
-  const sectionPermissions = useMemo(() => ADMIN_SECTION_PERMISSIONS, [])
+
   const visibleAdminSections = useMemo(
     () => Object.keys(SECTIONS).filter((sectionId) => canAccessAdminSection(usuario, sectionId)),
     [usuario]
   )
   const firstVisibleAdminSection = visibleAdminSections[0] ?? 'dashboard'
-  const canManageSettings = hasPermission(usuario, 'settings.read')
-  const canReadRoles = hasPermission(usuario, 'roles.read')
-  const canReadPayTable = hasPermission(usuario, 'pay_table.read')
-  const canManagePayTable = hasPermission(usuario, 'pay_table.manage')
   const canReadClassRoster = hasAnyPermission(usuario, ['classes.roster.read', 'classes.roster.manage'])
   const canManageClassRoster = hasPermission(usuario, 'classes.roster.manage')
   const canManageReservations = hasPermission(usuario, 'reservations.manage')
@@ -460,8 +389,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const canDeleteCoach = hasPermission(usuario, 'coaches.delete')
   const canManageCoachAvatar = hasPermission(usuario, 'coaches.avatar.manage')
   const canCreateClass = hasPermission(usuario, 'classes.create')
-  const canUpdateClass = hasPermission(usuario, 'classes.update')
-  const canDeleteClass = hasPermission(usuario, 'classes.delete')
   const canCreatePackage = hasPermission(usuario, 'packages.create')
   const canUpdatePackage = hasPermission(usuario, 'packages.update')
   const canDeletePackagePermission = hasPermission(usuario, 'packages.delete')
@@ -469,9 +396,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const canReadUsers = hasAnyPermission(usuario, ['users.read', 'clients.read'])
   const canCreateUser = hasPermission(usuario, 'clients.create')
   const canDeleteUser = hasAnyPermission(usuario, ['clients.delete', 'users.delete'])
-  const canReadPos = hasAnyPermission(usuario, ['pos.read', 'pos.sell', 'pos.products.manage'])
-  const canSellPos = hasPermission(usuario, 'pos.sell')
-  const canManagePosProducts = hasPermission(usuario, 'pos.products.manage')
 
   // Product CRUD state
   const [prodModal, setProdModal]               = useState(null) // null | 'nuevo' | { producto }
@@ -531,11 +455,13 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const enrollableClients = enrollableClientsQuery.data?.items ?? []
   const enrollableTotal = enrollableClientsQuery.data?.total ?? 0
   const enrollableTotalPages = Math.max(1, Math.ceil(enrollableTotal / ENROLL_CLIENTS_PAGE_SIZE))
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([modalAlumnosClase?.id, modalAlumnosClase?.occurrenceId])
+  if (!Object.is(resetInputs1[0], modalAlumnosClase?.id) || !Object.is(resetInputs1[1], modalAlumnosClase?.occurrenceId)) {
+    setResetInputs1([modalAlumnosClase?.id, modalAlumnosClase?.occurrenceId])
     setEnrollSearch('')
     setEnrollPage(1)
     setEnrollDropdownOpen(false)
-  }, [modalAlumnosClase?.id, modalAlumnosClase?.occurrenceId])
+  }
   useEffect(() => {
     if (!enrollDropdownOpen) return
     const handleClickOutside = (e) => {
@@ -661,9 +587,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     enabled: useApiPos,
   })
 
-  useEffect(() => {
+  const [resetInputs2, setResetInputs2] = useState([modalVerUsuario?.id, activeMembershipIdForLedger])
+  if (!Object.is(resetInputs2[0], modalVerUsuario?.id) || !Object.is(resetInputs2[1], activeMembershipIdForLedger)) {
+    setResetInputs2([modalVerUsuario?.id, activeMembershipIdForLedger])
     setCreditLedgerPage(1)
-  }, [modalVerUsuario?.id, activeMembershipIdForLedger])
+  }
 
   const loadApiCoaches = useCallback(async () => {
     if (!useApiCoaches) return
@@ -703,28 +631,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     }
   }, [coachesSearch, coachesStatus, useApiCoaches])
 
-  const loadApiClients = useCallback(async () => {
-    if (!useApiClients) return
-    const query = buildAdminClientsApiQuery({
-      page: apiClientsPage,
-      pageSize: ADMIN_CLIENTS_PAGE_SIZE,
-      search: usersSearch,
-      filter: usersFilter,
-    })
-    setApiClientsLoading(true)
-    setApiClientsError('')
-    try {
-      const response = await getClientsPaginatedApi(query)
-      setApiClients(response.items ?? [])
-      setApiClientsTotal(response.total ?? 0)
-    } catch (error) {
-      setApiClients([])
-      setApiClientsTotal(0)
-      setApiClientsError(error?.message ?? 'No se pudieron cargar los clientes')
-    } finally {
-      setApiClientsLoading(false)
-    }
-  }, [apiClientsPage, useApiClients, usersFilter, usersSearch])
+
 
   const loadApiPackages = useCallback(async () => {
     if (!useApiPackages) return
@@ -1005,9 +912,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     marcarDestacado(packageId)
   }, [canManageFeaturedPackages, denyPermission, loadApiPackages, marcarDestacado, queryClient, updateMembershipPackageFeaturedApi, useApiPackages])
 
-  useEffect(() => {
+  const [resetInputs3, setResetInputs3] = useState([modalVerUsuario?.id])
+  if (!Object.is(resetInputs3[0], modalVerUsuario?.id)) {
+    setResetInputs3([modalVerUsuario?.id])
     setReservasModalPage(1)
-  }, [modalVerUsuario?.id])
+  }
 
   useEffect(() => {
     if (!useApiClasses) return
@@ -1031,12 +940,14 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
 
   useEffect(() => {
     if (!useApiCoaches) return
-    loadApiCoaches()
+    const timer = window.setTimeout(() => { void loadApiCoaches() }, 0)
+    return () => window.clearTimeout(timer)
   }, [loadApiCoaches, useApiCoaches, coachesRefreshToken])
 
   useEffect(() => {
     if (!useApiCoaches) return
-    loadApiCoachList()
+    const timer = window.setTimeout(() => { void loadApiCoachList() }, 0)
+    return () => window.clearTimeout(timer)
   }, [loadApiCoachList, useApiCoaches, coachesRefreshToken])
 
   useEffect(() => {
@@ -1045,16 +956,21 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
 
   useEffect(() => {
     if (!useApiPackages) return
-    loadApiPackages()
+    const timer = window.setTimeout(() => { void loadApiPackages() }, 0)
+    return () => window.clearTimeout(timer)
   }, [loadApiPackages, useApiPackages])
 
-  useEffect(() => {
+  const [resetInputs4, setResetInputs4] = useState([usersFilter, usersSearch])
+  if (!Object.is(resetInputs4[0], usersFilter) || !Object.is(resetInputs4[1], usersSearch)) {
+    setResetInputs4([usersFilter, usersSearch])
     setApiClientsPage(1)
-  }, [usersFilter, usersSearch])
+  }
 
-  useEffect(() => {
+  const [resetInputs5, setResetInputs5] = useState([apiPackagesSearch, apiPackagesStatus])
+  if (!Object.is(resetInputs5[0], apiPackagesSearch) || !Object.is(resetInputs5[1], apiPackagesStatus)) {
+    setResetInputs5([apiPackagesSearch, apiPackagesStatus])
     setApiPackagesPage(1)
-  }, [apiPackagesSearch, apiPackagesStatus])
+  }
 
   const handleSaveCoach = useCallback(async () => {
     if (modalEditCoach ? !canUpdateCoach : !canCreateCoach) {
@@ -1505,31 +1421,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     setModalPago(true)
   }
 
-  function procesarVenta() {
-    if (cart.length === 0) { toast.error('Agrega productos a la orden primero'); return }
 
-    // Si hay una asignación pendiente, activar el paquete ahora que se cobró
-    if (pendingAsignacion) {
-      const { userId, userName, paqSel, fechaVencimiento, metodoPago } = pendingAsignacion
-      const clasesPaquete = getPackageCredits(paqSel)
-      editarUsuario(userId, {
-        paquete:      paqSel.nombre,
-        clasesPaquete,
-        paqueteInfo: {
-          fechaCompra:      new Date().toISOString().split('T')[0],
-          fechaVencimiento,
-          estado:           'Activo',
-          metodoPago,
-          precio:           paqSel.precio,
-        },
-      })
-      toast.success(`✅ Paquete "${paqSel.nombre}" activado para ${userName}`)
-      setPendingAsignacion(null)
-    } else {
-      toast.success('✅ Venta procesada exitosamente')
-    }
-    clearCart()
-  }
 
   function showSection(name) {
     if (!canAccessAdminSection(usuario, name)) {
@@ -1550,41 +1442,12 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     return () => { document.body.style.overflow = '' }
   }, [isSidebarOpen])
 
-  useEffect(() => {
-    if (canAccessAdminSection(usuario, activeSection)) return
+  if (!canAccessAdminSection(usuario, activeSection) && activeSection !== firstVisibleAdminSection) {
     setActiveSection(firstVisibleAdminSection)
-  }, [activeSection, firstVisibleAdminSection, usuario])
+  }
 
   // ── Finanzas handlers ────────────────────────────────────────────────────────
-  function handleCerrarDia() {
-    const now = new Date()
-    const mes = now.toLocaleString('es-MX', { month: 'long' })
-    const ano = now.getFullYear()
-    const ingresosCat = getIncomeByCategory('dia')
-    ejecutarCorte({
-      fecha:              finHoy,
-      periodo:            `${mes.charAt(0).toUpperCase() + mes.slice(1)} ${ano}`,
-      tipo:               'diario',
-      ingresosPaquetes:   ingresosCat.paquetes,
-      ingresosProductos:  ingresosCat.productos,
-      totalIngresos:      finIngresosDia.total,
-      totalEfectivo:      finIngresosDia.efectivo,
-      totalTarjeta:       finIngresosDia.tarjeta,
-      totalTransferencia: finIngresosDia.transferencia,
-      totalReservas:      0,
-      totalCancelaciones: 0,
-      ejecutadoPor:       usuario?.id ?? null,
-      estado:             'cerrado',
-    })
-    toast.success('¡Corte de caja realizado!')
-    logCorteCaja({
-      total:          finIngresosDia.total,
-      efectivo:       finIngresosDia.efectivo,
-      tarjeta:        finIngresosDia.tarjeta,
-      transferencia:  finIngresosDia.transferencia,
-      ejecutadoPor:   usuario?.nombre ?? 'Administrador',
-    })
-  }
+
 
   function handleGuardarGasto() {
     if (!formGasto.concepto.trim() || !formGasto.monto) {
@@ -1702,7 +1565,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               icon: '👥',
               label: 'Usuarios',
               badge: useApiClients
-                ? String(clientsBadgeQuery.data ?? apiClientsTotal ?? usuarios.length)
+                ? String(clientsBadgeQuery.data ?? apiClientsTotalFromQuery)
                 : String(usuarios.length),
             },
           ].filter(({ id }) => canAccessAdminSection(usuario, id)).map(({ id, icon, label, badge }) => (
@@ -2326,7 +2189,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       const occurrencePayload = buildOccurrencePayloadFromClassForm(claseForm, payload)
                       try {
                         createdOccurrence = await createClassOccurrenceApi(createdClase?.id, occurrencePayload)
-                      } catch (_occurrenceError) {
+                      } catch  {
                         occurrenceFailed = true
                         await invalidateClassSideEffects(queryClient, {
                           classId: createdClase?.id,
@@ -3207,7 +3070,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       const occurrencePayload = buildOccurrencePayloadFromClassForm(editClaseForm, payload)
                       try {
                         editedOccurrence = await createClassOccurrenceApi(updatedClase?.id ?? modalEditClase.id, occurrencePayload)
-                      } catch (_occurrenceError) {
+                      } catch  {
                         occurrenceFailed = true
                         await invalidateClassSideEffects(queryClient, {
                           classId: updatedClase?.id ?? modalEditClase.id,
@@ -4163,12 +4026,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           : todasReservas.filter(r => String(r.userId) === String(u.id))
         const reservasOrdenadas = reservasU.slice().reverse()
         const paginatedReservasModal = paginateArray(reservasOrdenadas, { page: reservasModalPage, pageSize: 8 })
-        const paqActivo = packagesForClients.find(p => getPackageDisplayName(p) === u.paquete)
+        packagesForClients.find(p => getPackageDisplayName(p) === u.paquete);
         const activeMembership = u.activeMembership ?? null
         const restantes = Number(u.clasesPaquete ?? 0)
-        const tag   = u.activo && u.paquete ? 'green' : !u.paquete ? 'red' : 'yellow'
         const label = u.activo && u.paquete ? 'Activo' : !u.paquete ? 'Sin paquete' : 'Inactivo'
-        const [vistaVer, setVistaVer] = [null, null] // placeholder, manejado abajo
+         // placeholder, manejado abajo
 
         return (
           <div

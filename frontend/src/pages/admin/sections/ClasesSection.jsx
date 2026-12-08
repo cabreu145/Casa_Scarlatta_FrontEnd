@@ -99,7 +99,7 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
   })()
 
   const normalizar = (s) => String(s ?? '').toLowerCase().trim()
-    .replace(/[ÃƒÂ¡ÃƒÂ ÃƒÂ¤]/g,'a').replace(/[ÃƒÂ©ÃƒÂ¨ÃƒÂ«]/g,'e').replace(/[ÃƒÂ­ÃƒÂ¬ÃƒÂ¯]/g,'i')
+    .replace(/[ÃƒÂ¡ÃƒÂ ÃƒÂ¤]/g,'a').replace(/[ÃƒÂ©ÃƒÂ¨ÃƒÂ«]/g,'e').replace(/[ÃƒÂ­ÃƒÂ¬ÃƒÂ¯]/g,'i')
     .replace(/[ÃƒÂ³ÃƒÂ²ÃƒÂ¶]/g,'o').replace(/[ÃƒÂºÃƒÂ¹ÃƒÂ¼]/g,'u').replace(/ÃƒÂ±/g,'n')
     .replace(/[\s_\-()']/g,'')
 
@@ -149,7 +149,7 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
       try {
         const info = XLSX.SSF.parse_date_code(Number(val))
         if (info) return `${info.y}-${String(info.m).padStart(2,'0')}-${String(info.d).padStart(2,'0')}`
-      } catch {}
+      } catch { /* El contenido inválido se informa con la validación posterior. */ }
     }
     return null
   }
@@ -213,7 +213,7 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
         if (!fecha)  errs.push(`Fila ${i+2}: Fecha inválida — se omitirá`)
 
         return { _ok: !!nombre && !!fecha, nombre, tipo, coachId: coachMatch?.id ?? '', coachNombre: coachMatch?.nombre ?? coachRaw, fecha, dia: fecha ? diaDesdefecha(fecha) : '', hora, duracion, cupoMax, cupoActual: 0, descripcion }
-      }).filter(c => c._ok).map(({ _ok, ...c }) => c)
+      }).filter(c => c._ok).map(({  ...c }) => c)
 
       setErrores(errs)
       setClasesParseadas(parsed)
@@ -520,15 +520,12 @@ export default function ClasesSection({
   selectedIds,
   setSelectedIds,
   coaches,
-  disciplinas,
   openModal,
   setModalAlumnosClase,
   setModalWaitlistClase,
   setAlumnoAgregarId,
   setModalEditClase,
   setEditClaseForm,
-  claseForm,
-  setClaseForm,
   refreshToken = 0,
   onViewMap,
 }) {
@@ -743,25 +740,35 @@ export default function ClasesSection({
   }, [semanaWeekDays])
 
   useEffect(() => {
-    if (!useApiClasses || vistaMode !== 'semana' || !clasesApiFiltradasBase.length) {
-      setSemanaOccurrencesByClass({})
-      setSemanaOccurrencesLoading(false)
-      return
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiClasses || vistaMode !== 'semana' || !clasesApiFiltradasBase.length) {
+          setSemanaOccurrencesByClass({})
+          setSemanaOccurrencesLoading(false)
+          return
+        }
+        const classIds = clasesApiFiltradasBase.map(c => c.id).filter(Boolean)
+        if (!classIds.length) {
+          setSemanaOccurrencesByClass({})
+          setSemanaOccurrencesLoading(false)
+          return
+        }
+        setSemanaOccurrencesLoading(true)
+        let active = true
+        const from = semanaWeekDays[0].isoDate
+        const to   = semanaWeekDays[6].isoDate
+        getOccurrencesForDateRangeApi(classIds, { from, to })
+          .then(data => { if (active) { setSemanaOccurrencesByClass(data ?? {}); setSemanaOccurrencesLoading(false) } })
+          .catch(() => { if (active) setSemanaOccurrencesLoading(false) })
+        return () => { active = false }
+      }
+      cleanup = start()
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      cleanup?.()
     }
-    const classIds = clasesApiFiltradasBase.map(c => c.id).filter(Boolean)
-    if (!classIds.length) {
-      setSemanaOccurrencesByClass({})
-      setSemanaOccurrencesLoading(false)
-      return
-    }
-    setSemanaOccurrencesLoading(true)
-    let active = true
-    const from = semanaWeekDays[0].isoDate
-    const to   = semanaWeekDays[6].isoDate
-    getOccurrencesForDateRangeApi(classIds, { from, to })
-      .then(data => { if (active) { setSemanaOccurrencesByClass(data ?? {}); setSemanaOccurrencesLoading(false) } })
-      .catch(() => { if (active) setSemanaOccurrencesLoading(false) })
-    return () => { active = false }
   }, [clasesApiFiltradasBase, semanaWeekDays, useApiClasses, vistaMode, refreshToken])
 
   const semanaClasesByDay = useMemo(() => {
@@ -778,39 +785,49 @@ export default function ClasesSection({
 
 
   useEffect(() => {
-    if (!useApiClasses || vistaMode !== 'dia') {
-      setApiOccurrencesByClass({})
-      setApiOccurrencesError('')
-      setApiOccurrencesLoading(false)
-      return
-    }
-    const classIds = clasesApiFiltradasBase.map((row) => row.id).filter((id) => id !== null && id !== undefined)
-    if (!classIds.length) {
-      setApiOccurrencesByClass({})
-      setApiOccurrencesError('')
-      setApiOccurrencesLoading(false)
-      return
-    }
-    let active = true
-    setApiOccurrencesLoading(true)
-    setApiOccurrencesError('')
-    getOccurrencesForDateRangeApi(classIds, { from: selectedDateIso, to: selectedDateIso })
-      .then((payload) => {
-        if (!active) return
-        setApiOccurrencesByClass(payload ?? {})
-      })
-      .catch((error) => {
-        if (!active) return
-        setApiOccurrencesByClass({})
-        setApiOccurrencesError(error?.message ?? 'No se pudieron cargar ocurrencias')
-      })
-      .finally(() => {
-        if (active) setApiOccurrencesLoading(false)
-      })
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiClasses || vistaMode !== 'dia') {
+          setApiOccurrencesByClass({})
+          setApiOccurrencesError('')
+          setApiOccurrencesLoading(false)
+          return
+        }
+        const classIds = clasesApiFiltradasBase.map((row) => row.id).filter((id) => id !== null && id !== undefined)
+        if (!classIds.length) {
+          setApiOccurrencesByClass({})
+          setApiOccurrencesError('')
+          setApiOccurrencesLoading(false)
+          return
+        }
+        let active = true
+        setApiOccurrencesLoading(true)
+        setApiOccurrencesError('')
+        getOccurrencesForDateRangeApi(classIds, { from: selectedDateIso, to: selectedDateIso })
+          .then((payload) => {
+            if (!active) return
+            setApiOccurrencesByClass(payload ?? {})
+          })
+          .catch((error) => {
+            if (!active) return
+            setApiOccurrencesByClass({})
+            setApiOccurrencesError(error?.message ?? 'No se pudieron cargar ocurrencias')
+          })
+          .finally(() => {
+            if (active) setApiOccurrencesLoading(false)
+          })
+        return () => {
+          active = false
+        }
+      }
+      cleanup = start()
+    }, 0)
     return () => {
-      active = false
+      window.clearTimeout(timer)
+      cleanup?.()
     }
-  }, [clasesApiFiltradasBase, selectedDateIso, useApiClasses])
+  }, [clasesApiFiltradasBase, selectedDateIso, useApiClasses, vistaMode])
 
   const clasesDelDia = useMemo(() => {
     if (!useApiClasses) return clasesDelDiaLegacy
@@ -844,9 +861,11 @@ export default function ClasesSection({
     return clasesDelDia
   }, [clasesDelDia, clasesFilter])
 
-  useEffect(() => {
+  const [resetInputs1, setResetInputs1] = useState([clasesFilter, vistaLista, clasesSearch, clasesStatusFilter, clasesCoachFilter])
+  if (!Object.is(resetInputs1[0], clasesFilter) || !Object.is(resetInputs1[1], vistaLista) || !Object.is(resetInputs1[2], clasesSearch) || !Object.is(resetInputs1[3], clasesStatusFilter) || !Object.is(resetInputs1[4], clasesCoachFilter)) {
+    setResetInputs1([clasesFilter, vistaLista, clasesSearch, clasesStatusFilter, clasesCoachFilter])
     setClasesListPage(1)
-  }, [clasesFilter, vistaLista, clasesSearch, clasesStatusFilter, clasesCoachFilter])
+  }
 
   useEffect(() => {
     if (!useBackendPaginationInList || !vistaLista) return
@@ -871,11 +890,21 @@ export default function ClasesSection({
   }, [clasesListPage, fetchApiClasesPage, useBackendPaginationInList, vistaLista])
 
   useEffect(() => {
-    if (!useApiClasses || !refreshToken) return
-    setClasesListPage(1)
-    if (vistaLista) {
-      skipNextPageFetchRef.current = true
-      fetchApiClasesPage(1).catch(() => {})
+    let cleanup
+    const timer = window.setTimeout(() => {
+      const start = () => {
+        if (!useApiClasses || !refreshToken) return
+        setClasesListPage(1)
+        if (vistaLista) {
+          skipNextPageFetchRef.current = true
+          fetchApiClasesPage(1).catch(() => {})
+        }
+      }
+      cleanup = start()
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      cleanup?.()
     }
   }, [fetchApiClasesPage, refreshToken, useApiClasses, vistaLista])
 
@@ -1208,6 +1237,7 @@ export default function ClasesSection({
                         <button
                           className={`${styles.btn} ${styles.btnGhost}`}
                           style={{ padding: '6px 9px', fontSize: 14 }}
+                          aria-label="Editar clase"
                           onClick={async () => {
                             const classActionId = resolveClassActionId(c)
                             if (!classActionId) {
@@ -1269,6 +1299,7 @@ export default function ClasesSection({
                         <button
                           className={`${styles.btn} ${styles.btnGhost}`}
                           style={{ padding: '6px 9px', fontSize: 14, color: '#ef4444' }}
+                          title="Eliminar"
                           onClick={async () => {
                             if (!window.confirm(`¿Eliminar la clase "${c.nombre}"?`)) return
                             if (!classActionId) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { resolveCoachAvatarUrl } from '@/adapters/coachAdapter'
 
 const AVATAR_COLORS = [
@@ -23,10 +23,8 @@ export default function CoachAvatar({
   objectPosition = 'center 15%',
 }) {
   const resolvedAvatarUrl = useMemo(() => resolveCoachAvatarUrl(avatarUrl), [avatarUrl])
-  const [hasError, setHasError] = useState(false)
-  useEffect(() => {
-    setHasError(false)
-  }, [resolvedAvatarUrl])
+  const [failedUrl, setFailedUrl] = useState(null)
+  const hasError = failedUrl === resolvedAvatarUrl
   const initials = String(name ?? 'Coach')
     .split(' ')
     .filter(Boolean)
@@ -60,7 +58,7 @@ export default function CoachAvatar({
         <img
           src={resolvedAvatarUrl}
           alt={String(name ?? 'Coach')}
-          onError={() => setHasError(true)}
+          onError={() => setFailedUrl(resolvedAvatarUrl)}
           style={{
             width: '100%',
             height: '100%',

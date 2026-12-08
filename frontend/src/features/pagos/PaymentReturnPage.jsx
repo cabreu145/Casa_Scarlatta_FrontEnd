@@ -61,8 +61,8 @@ export default function PaymentReturnPage() {
   })
 
   const statusData = paymentStatusQuery.data ?? null
-  const loading = Boolean(externalReference) ? paymentStatusQuery.isLoading : false
-  const isRefreshing = Boolean(externalReference)
+  const loading = externalReference ? paymentStatusQuery.isLoading : false
+  const isRefreshing = externalReference
     ? paymentStatusQuery.isFetching && !paymentStatusQuery.isLoading
     : false
   const error = !externalReference

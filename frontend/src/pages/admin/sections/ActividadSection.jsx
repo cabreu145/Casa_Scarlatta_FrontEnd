@@ -144,8 +144,9 @@ function LegacyActividadView() {
   const [confirmarLimpiar, setConfirmarLimpiar] = useState(false)
   const [expandido, setExpandido] = useState(false)
 
+  const [fechaActual] = useState(() => Date.now())
   const hoy = new Date().toISOString().split('T')[0]
-  const semana = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+  const semana = new Date(fechaActual - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
   const mes = hoy.slice(0, 7)
 
   const eventosFiltrados = useMemo(() => {
