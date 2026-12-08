@@ -1,0 +1,126 @@
+/* Sección «Cortesías» del panel del coach (tema oscuro). */
+.wrap { display: grid; gap: 16px; min-width: 0; font-family: var(--font-body); }
+
+.resumen {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  background: rgba(168, 85, 247, 0.07);
+}
+
+.icono {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: rgba(168, 85, 247, 0.18);
+  color: #c084fc;
+}
+
+.resumenTexto { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.resumenTexto p { margin: 0; }
+.etiqueta { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
+.numero { font-size: 15px; color: rgba(255, 255, 255, 0.85); }
+.numero strong { font-family: var(--font-display); font-size: 30px; color: #fff; margin-right: 4px; font-weight: 600; letter-spacing: -0.01em; }
+.ayuda { font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.6); }
+.error { margin: 0; font-size: 13px; color: #fca5a5; }
+
+.barra { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; max-width: 360px; }
+.barra span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a855f7, #c084fc); }
+
+.comoFunciona { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: rgba(255, 255, 255, 0.02); }
+.comoFunciona summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; font-weight: 600; font-size: 14px; color: var(--blush, #E8A4AD); cursor: pointer; }
+.comoFunciona ul { display: grid; gap: 6px; margin: 0; padding: 0 16px 16px 34px; font-size: 13px; line-height: 1.55; color: rgba(255, 255, 255, 0.65); }
+.comoFunciona strong { color: #fff; }
+
+.clases { display: grid; gap: 10px; min-width: 0; }
+.subtitulo { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: #fff; }
+.vacio { margin: 0; padding: 20px; border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.6); }
+
+.lista { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.clase { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: rgba(255, 255, 255, 0.02); overflow: hidden; }
+.claseAbierta { border-color: rgba(168, 85, 247, 0.45); }
+
+.claseBoton {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.claseBoton:focus-visible { outline: 2px solid #c084fc; outline-offset: -2px; border-radius: 12px; }
+.claseHora { font-family: var(--font-mono, monospace); font-size: 14px; color: var(--blush, #E8A4AD); }
+.claseInfo { display: grid; gap: 2px; min-width: 0; }
+.claseNombre { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.claseFecha { font-size: 12px; color: rgba(255, 255, 255, 0.6); }
+
+.libres { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: rgba(92, 185, 122, 0.14); color: #86efac; }
+.llena { background: rgba(232, 90, 90, 0.14); color: #fca5a5; }
+
+.flecha { color: rgba(255, 255, 255, 0.5); transition: transform 0.2s ease; }
+.flechaAbierta { transform: rotate(180deg); }
+
+.claseCuerpo { padding: 0 12px 12px; }
+.claseCuerpo > div { margin-top: 0; }
+
+@media (max-width: 480px) {
+  .resumen { padding: 14px; }
+  .claseBoton { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+  .flecha { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flecha { transition: none; }
+}
+
+/* Tarjeta del Dashboard */
+.tarjeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  background: rgba(168, 85, 247, 0.07);
+  font-family: var(--font-body);
+}
+
+.tarjeta .resumenTexto { min-width: 200px; }
+
+.tarjetaBoton {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid #a855f7;
+  background: #7e3fbf;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tarjetaBoton:disabled { opacity: 0.45; cursor: not-allowed; }
+.tarjetaBoton:focus-visible { outline: 2px solid #c084fc; outline-offset: 2px; }
+
+@media (max-width: 480px) {
+  .tarjetaBoton { flex: 1 1 100%; }
+}

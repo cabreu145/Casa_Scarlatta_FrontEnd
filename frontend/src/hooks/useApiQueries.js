@@ -1179,6 +1179,7 @@ export function useCreatePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })
@@ -1192,6 +1193,7 @@ export function useUpdatePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })
@@ -1205,6 +1207,7 @@ export function useDeletePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })

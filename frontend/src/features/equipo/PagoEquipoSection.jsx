@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { CalendarDays, ChevronLeft, ChevronRight, Flower2, ReceiptText, UserRound } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Flower2, ReceiptText, TableProperties, UserRound } from 'lucide-react'
 import adminStyles from '@/pages/admin/AdminPanel.module.css'
 import PosEntityModal from '@/pages/admin/components/PosEntityModal'
 import PestanasGrandes, { PanelPestana } from '@/components/ui/PestanasGrandes'
 import TourGuiado from '@/components/ui/TourGuiado'
 import { tourYaVisto } from '@/components/ui/tourStorage'
+import { useAuth } from '@/context/AuthContext'
+import { hasPermission } from '@/auth/permissions'
 import { cancelTeamPayment, createTeamPayment, getTeamPeriod, listTeamPayments } from '@/services/teamApiService'
 import {
   dinero,
@@ -19,6 +21,7 @@ import {
   resumenPago,
   toIsoDate,
 } from './pagoEquipoUtils'
+import TabuladorPagos from './TabuladorPagos'
 import styles from './PagoEquipo.module.css'
 
 const TOUR_KEY = 'tour-pago-equipo-v1'
@@ -127,6 +130,9 @@ function ResumenQuincena({ etiqueta, monto, avance, pagado, falta, nota, desglos
 
 export default function PagoEquipoSection({ isActive = true }) {
   const queryClient = useQueryClient()
+  const { usuario } = useAuth()
+  const puedeVerTabulador = hasPermission(usuario, 'pay_table.read')
+  const puedeEditarTabulador = hasPermission(usuario, 'pay_table.manage')
   const [periodo, setPeriodo] = useState(() => quincenaAnterior(quincenaDe(new Date())))
   const [tab, setTab] = useState('coaches')
   const [payTarget, setPayTarget] = useState(null)
@@ -270,6 +276,7 @@ export default function PagoEquipoSection({ isActive = true }) {
     { id: 'coaches', icon: <Flower2 size={22} />, label: 'Coaches', description: 'Pago por clases según el tabulador', badge: coachesPendientes || undefined, tourId: 'equipo-tab-coaches' },
     { id: 'recepcion', icon: <UserRound size={22} />, label: 'Staff', description: 'Sueldo quincenal, sin comisiones', badge: recepcionPendiente || undefined, tourId: 'equipo-tab-recepcion' },
     { id: 'historial', icon: <ReceiptText size={22} />, label: 'Historial', description: 'Pagos registrados y cancelados', tourId: 'equipo-tab-historial' },
+    ...(puedeVerTabulador ? [{ id: 'tabulador', icon: <TableProperties size={22} />, label: 'Tabulador', description: 'Pago por clase según asistentes', tourId: 'equipo-tab-tabulador' }] : []),
   ]
 
   return (
@@ -285,6 +292,7 @@ export default function PagoEquipoSection({ isActive = true }) {
         <PestanasGrandes tabs={tabs} value={tab} onChange={setTab} ariaLabel="A quién pagar" idPrefix="pago-equipo" />
       </div>
 
+      {tab !== 'tabulador' && (
       <div className={styles.semana} role="group" aria-label="Quincena a pagar" data-tour="equipo-quincena">
         <button type="button" className={styles.flecha} aria-label="Quincena anterior" onClick={() => setPeriodo((actual) => quincenaAnterior(actual))}>
           <ChevronLeft size={20} />
@@ -306,20 +314,21 @@ export default function PagoEquipoSection({ isActive = true }) {
           <ChevronRight size={20} />
         </button>
       </div>
+      )}
 
-      {!pagable && tab !== 'historial' && (
+      {!pagable && tab !== 'historial' && tab !== 'tabulador' && (
         <div className={styles.notice}>
           Esta quincena todavía no termina. Puedes revisar los montos, pero podrás pagar desde el {formatDate(periodo.to)}.
         </div>
       )}
-      {periodQuery.error && tab !== 'historial' && (
+      {periodQuery.error && tab !== 'historial' && tab !== 'tabulador' && (
         <div className={styles.error} role="alert">
           No se pudo cargar la quincena. Revisa tu conexión e intenta de nuevo.{' '}
           <button type="button" className={styles.btn} onClick={() => periodQuery.refetch()}>Reintentar</button>
         </div>
       )}
 
-      {periodQuery.isLoading && tab !== 'historial' && <div className={styles.muted}>Cargando quincena...</div>}
+      {periodQuery.isLoading && tab !== 'historial' && tab !== 'tabulador' && <div className={styles.muted}>Cargando quincena...</div>}
 
       <PanelPestana id="coaches" idPrefix="pago-equipo" active={tab === 'coaches'}>
         <div className={styles.wrap}>
@@ -519,6 +528,12 @@ export default function PagoEquipoSection({ isActive = true }) {
           </div>
         )}
       </PanelPestana>
+
+      {puedeVerTabulador && (
+        <PanelPestana id="tabulador" idPrefix="pago-equipo" active={tab === 'tabulador'}>
+          <TabuladorPagos canManage={puedeEditarTabulador} />
+        </PanelPestana>
+      )}
 
       {payTarget && resumen && createPortal(
         <div className={`${adminStyles.modalOverlay} ${adminStyles.open}`}>

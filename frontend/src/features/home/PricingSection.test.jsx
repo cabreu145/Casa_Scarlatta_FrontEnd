@@ -29,6 +29,10 @@ vi.mock('@/context/AuthContext', () => ({
   useAuth: () => mockAuth,
 }))
 
+vi.mock('@/hooks/useSiteConfiguration', () => ({
+  useEffectiveSiteConfiguration: () => ({ config: undefined, get: () => undefined }),
+}))
+
 vi.mock('@/stores/paquetesStore', () => ({
   usePaquetesStore: (selector) => selector({ paquetes: [] }),
 }))

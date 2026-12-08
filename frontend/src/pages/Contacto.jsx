@@ -1,6 +1,7 @@
 import { MapPin } from 'lucide-react'
 import styles from './Contacto.module.css'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
+import { contenidoDePagina } from '@/features/sitioWeb/contenidoSitio'
 
 function InstagramIcon({ size = 32 }) {
   return (
@@ -20,13 +21,14 @@ function WhatsAppIcon({ size = 32 }) {
 
 export default function Contacto() {
   const cfg = useEffectiveSiteConfiguration()
+  const textos = contenidoDePagina(cfg.config, 'contacto')
   return (
     <main className={styles.page}>
       <div className={styles.inner}>
 
-        <h1 className={styles.title}>Contacto</h1>
+        <h1 className={styles.title}>{textos.titulo}</h1>
 
-        <p className={styles.subtitle}>Puedes contactarnos directamente en:</p>
+        <p className={styles.subtitle}>{textos.subtitulo}</p>
 
         <div className={styles.contactRow}>
           <a
@@ -60,7 +62,7 @@ export default function Contacto() {
         <div className={styles.divider} />
 
         <div className={styles.ubicacion}>
-          <h2 className={styles.ubicacionTitle}>Ubicación</h2>
+          <h2 className={styles.ubicacionTitle}>{textos.ubicacionTitulo}</h2>
           <div className={styles.ubicacionContent}>
             <MapPin size={20} className={styles.ubicacionIcon} />
             <p className={styles.ubicacionText}>

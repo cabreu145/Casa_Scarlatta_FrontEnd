@@ -26,6 +26,7 @@ export const ENDPOINTS = {
   authFacebook: withPrefix('/auth/facebook'),
   resetPasswordRequest: withPrefix('/auth/reset-password/request'),
   resetPasswordConfirm: withPrefix('/auth/reset-password/confirm'),
+  changePassword: withPrefix('/auth/change-password'),
 
   clases: withPrefix('/clases'),
   clasesList: withPrefix('/clases'),

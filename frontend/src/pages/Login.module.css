@@ -1,15 +1,43 @@
 .page {
   min-height: calc(100vh - 72px);
-  background: var(--bg-base);
+  background:
+    radial-gradient(60% 50% at 12% 18%, rgba(232, 164, 173, 0.22), transparent 70%),
+    radial-gradient(55% 45% at 88% 82%, rgba(123, 30, 43, 0.10), transparent 70%),
+    var(--bg-base);
   position: relative;
+  overflow: hidden;
 }
 
 .inner {
   position: relative;
   z-index: 1;
-  max-width: 480px;
+  max-width: 500px;
   margin: 0 auto;
-  padding: 60px var(--space-lg) var(--space-4xl);
+  padding: 56px var(--space-lg) var(--space-4xl);
+}
+
+/* ── Tarjeta ── */
+.card {
+  padding: 28px 32px 32px;
+  border-radius: 28px;
+  border: 1px solid rgba(123, 30, 43, 0.08);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 1px 2px rgba(60, 20, 25, 0.04),
+    0 24px 60px -28px rgba(92, 16, 24, 0.35);
+}
+
+.trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 20px 0 0;
+  font-family: 'Inter', var(--font-body);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* ── Header ── */
@@ -19,7 +47,9 @@
 }
 
 .headerLabel {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.22em;
@@ -28,6 +58,15 @@
   opacity: 0.7;
   margin-bottom: 10px;
   font-family: 'Inter', var(--font-body);
+}
+
+.headerLabel::before,
+.headerLabel::after {
+  content: '';
+  width: 22px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
 }
 
 .headerTitle {
@@ -65,11 +104,10 @@
 /* ── Toggle ── */
 .toggle {
   display: flex;
-  background: var(--bg-surface);
-  border: 1px solid var(--neutral-border);
+  background: rgba(123, 30, 43, 0.06);
   border-radius: var(--radius-pill);
   padding: 4px;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
 }
 
 .toggleBtn {
@@ -77,7 +115,8 @@
   font-family: 'Inter', var(--font-body);
   font-size: 13px;
   font-weight: 500;
-  padding: 9px 0;
+  min-height: 44px;
+  padding: 0;
   border: none;
   border-radius: var(--radius-pill);
   background: none;
@@ -88,15 +127,19 @@
 }
 
 .toggleActive {
-  background: var(--brand-wine);
-  color: #fff;
+  background: #fff;
+  color: var(--brand-wine);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(60, 20, 25, 0.08), 0 6px 16px -8px rgba(92, 16, 24, 0.35);
 }
+
+.toggleBtn:focus-visible { outline: 2px solid var(--brand-wine); outline-offset: 2px; }
 
 /* ── Form ── */
 .form {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
 }
 
 .formRow {
@@ -122,23 +165,38 @@
 
 .field input,
 .field select {
-  background: transparent;
-  border: none;
-  border-bottom: 1.5px solid rgba(0, 0, 0, 0.18);
-  border-radius: 0;
-  padding: 10px 0;
+  background: #FBF7F4;
+  border: 1.5px solid rgba(123, 30, 43, 0.10);
+  border-radius: 14px;
+  min-height: 52px;
+  padding: 0 16px;
   font-size: 15px;
   color: var(--text-primary);
   font-family: 'Inter', var(--font-body);
   width: 100%;
   outline: none;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
   -webkit-appearance: none;
+}
+
+/* Quita el azul del autocompletado del navegador */
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  box-shadow: 0 0 0 1000px #FBF7F4 inset;
+  transition: background-color 9999s ease-out 0s;
 }
 
 .field input:focus,
 .field select:focus {
-  border-bottom-color: var(--brand-wine);
+  border-color: rgba(123, 30, 43, 0.45);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(194, 107, 122, 0.14);
+}
+
+.field input:focus:-webkit-autofill {
+  box-shadow: 0 0 0 1000px #fff inset, 0 0 0 4px rgba(194, 107, 122, 0.14);
 }
 
 .field input::placeholder {
@@ -151,23 +209,27 @@
   font-size: 14px;
   font-weight: 600;
   color: #fff;
-  background: var(--brand-wine);
+  background: linear-gradient(135deg, #8A2530, var(--brand-wine) 55%, #5C1018);
   border: none;
   border-radius: var(--radius-pill);
-  padding: 13px 44px;
+  min-height: 52px;
+  padding: 0 44px;
   cursor: pointer;
-  align-self: center;
-  margin-top: 8px;
-  transition: opacity 0.2s, transform 0.15s;
+  align-self: stretch;
+  margin-top: 4px;
+  transition: box-shadow 0.2s, transform 0.15s, filter 0.2s;
   user-select: none;
-  letter-spacing: 0.02em;
-  min-width: 200px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 12px 26px -14px rgba(123, 30, 43, 0.85);
 }
 
 .submitBtn:hover:not(:disabled) {
-  opacity: 0.85;
+  filter: brightness(1.06);
   transform: translateY(-1px);
+  box-shadow: 0 16px 30px -14px rgba(123, 30, 43, 0.9);
 }
+
+.submitBtn:focus-visible { outline: 2px solid var(--brand-wine); outline-offset: 3px; }
 
 .submitBtn:disabled {
   opacity: 0.5;
@@ -232,8 +294,8 @@
 
 .forgotWrap {
   display: flex;
-  justify-content: center;
-  margin-top: -8px;
+  justify-content: flex-end;
+  margin-top: -6px;
 }
 
 .forgotLink {
@@ -255,7 +317,12 @@
 
 @media (max-width: 640px) {
   .formRow { grid-template-columns: 1fr; }
-  .inner { padding-top: 36px; }
+  .inner { padding-top: 32px; }
+  .card { padding: 22px 18px 24px; border-radius: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .submitBtn, .field input, .field select { transition: none; }
 }
 
 @media (max-width: 375px) {

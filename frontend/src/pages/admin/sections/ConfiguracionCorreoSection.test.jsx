@@ -74,7 +74,7 @@ vi.mock('@/hooks/useApiQueries', () => ({
   useEmailConfigQuery: () => configQueryState,
   useUpdateEmailConfigMutation: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
   useSendTestEmailMutation: () => ({ mutateAsync: testMutateAsync, isPending: false }),
-  useEmailOutboxQuery: () => outboxQueryState,
+  useEmailOutboxQuery: () => ({ ...outboxQueryState, refetch: vi.fn() }),
   useRetryEmailOutboxMutation: () => ({ mutateAsync: retryMutateAsync, isPending: false }),
 }))
 
@@ -95,101 +95,99 @@ describe('ConfiguracionCorreoSection', () => {
     toastInfo.mockReset()
   })
 
-  test('muestra solo SMTP y oculta IMAP POP3', async () => {
+  test('muestra el formulario SMTP como Barberclub, sin IMAP ni POP3', async () => {
     await renderSection()
 
-    expect(screen.getByText('Configuración de correo')).toBeInTheDocument()
-    expect(screen.getByText('Proveedor de Email')).toBeInTheDocument()
-    expect(screen.getByText('Configuración SMTP')).toBeInTheDocument()
+    expect(screen.getByLabelText('Host SMTP')).toHaveValue('casascarlatta.mx')
+    expect(screen.getByLabelText('Seguridad')).toHaveValue('ssl')
+    expect(screen.getByLabelText('Nueva contraseña (ya hay una guardada)')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Gmail' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Outlook' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Servidor propio' })).toBeInTheDocument()
-    expect(screen.queryByText('IMAP host')).not.toBeInTheDocument()
-    expect(screen.queryByText('POP3 host')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'SMTP genérico' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Habilitar envío de correos' })).toBeChecked()
+    expect(screen.queryByText(/IMAP|POP3/)).not.toBeInTheDocument()
   })
 
-  test('preset servidor propio llena smtp casa scarlatta', async () => {
-    const user = userEvent.setup()
-    await renderSection()
-
-    await user.click(screen.getByRole('button', { name: 'Servidor propio' }))
-
-    expect(screen.getByDisplayValue('casascarlatta.mx')).toBeInTheDocument()
-    expect(screen.getByDisplayValue(465)).toBeInTheDocument()
-    expect(screen.getAllByRole('combobox')[0]).toHaveValue('ssl')
-  })
-
-  test('preset gmail y outlook llenan campos correctos', async () => {
+  test('los accesos rápidos llenan servidor, puerto y seguridad', async () => {
     const user = userEvent.setup()
     await renderSection()
 
     await user.click(screen.getByRole('button', { name: 'Gmail' }))
-    expect(screen.getByDisplayValue('smtp.gmail.com')).toBeInTheDocument()
-    expect(screen.getAllByRole('combobox')[0]).toHaveValue('ssl')
-    expect(screen.getByText('Para Gmail normalmente se requiere contraseña de aplicación.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Host SMTP')).toHaveValue('smtp.gmail.com')
+    expect(screen.getByLabelText('Seguridad')).toHaveValue('ssl')
+    expect(screen.getByText('Para Gmail usa una contraseña de aplicación, no la de tu cuenta.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Outlook' }))
-    expect(screen.getByDisplayValue('smtp.office365.com')).toBeInTheDocument()
-    expect(screen.getByDisplayValue(587)).toBeInTheDocument()
-    expect(screen.getAllByRole('combobox')[0]).toHaveValue('starttls')
+    expect(screen.getByLabelText('Host SMTP')).toHaveValue('smtp.office365.com')
+    expect(screen.getByLabelText('Puerto')).toHaveValue(587)
+    expect(screen.getByLabelText('Seguridad')).toHaveValue('starttls')
+
+    await user.click(screen.getByRole('button', { name: 'Casa Scarlatta' }))
+    expect(screen.getByLabelText('Host SMTP')).toHaveValue('casascarlatta.mx')
+    expect(screen.getByLabelText('Puerto')).toHaveValue(465)
   })
 
-  test('password vacío no pisa contraseña actual y password nuevo viaja', async () => {
+  test('contraseña vacía no pisa la guardada y una nueva sí viaja', async () => {
     const user = userEvent.setup()
     updateMutateAsync.mockResolvedValue({})
-
     await renderSection()
 
-    expect(screen.getAllByText('Contraseña configurada')).toHaveLength(1)
-    const passwordInput = screen.getByPlaceholderText('••••••••••••••')
-    await user.type(passwordInput, 'NuevaClave123')
-    await user.click(screen.getByRole('button', { name: /Guardar configuración/i }))
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(updateMutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ smtpPassword: '', smtpUseSsl: true, smtpUseTls: false }))
 
-    expect(updateMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+    await user.type(screen.getByLabelText('Nueva contraseña (ya hay una guardada)'), 'NuevaClave123')
+    await user.click(screen.getByRole('button', { name: 'Mostrar contraseña' }))
+    expect(screen.getByLabelText('Nueva contraseña (ya hay una guardada)')).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(updateMutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({
       smtpPassword: 'NuevaClave123',
-      smtpUseSsl: true,
-      smtpUseTls: false,
+      imapHost: 'casascarlatta.mx',
+      imapPassword: '',
     }))
+    expect(toastSuccess).toHaveBeenCalledWith('Configuración de correo guardada.')
   })
 
-  test('timeout smtp muestra mensaje claro', async () => {
+  test('timeout SMTP muestra un mensaje claro', async () => {
     const user = userEvent.setup()
     testMutateAsync.mockRejectedValue({
       response: { data: { error_message: 'Connection unexpectedly closed: timed out' } },
       message: 'Connection unexpectedly closed: timed out',
     })
-
     await renderSection()
 
-    const testEmailInput = screen.getByPlaceholderText('cabreu145@gmail.com')
-    await user.clear(testEmailInput)
-    await user.type(testEmailInput, 'prueba@demo.local')
-    await user.click(screen.getByRole('button', { name: /Enviar correo de prueba/i }))
+    await user.click(screen.getByRole('button', { name: 'Enviar correo de prueba' }))
 
     expect(toastError).toHaveBeenCalledWith(
-      'No se pudo conectar al servidor SMTP. Revisa servidor, puerto, seguridad SSL/TLS, usuario, contraseña o firewall.'
+      'No se pudo conectar al servidor de correo. Revisa servidor, puerto, seguridad, usuario y contraseña.'
     )
   })
 
-  test('correo de prueba llama endpoint correcto', async () => {
+  test('correo de prueba usa el destino escrito', async () => {
     const user = userEvent.setup()
     testMutateAsync.mockResolvedValue({ status: 'sent' })
-
     await renderSection()
 
-    const testEmailInput = screen.getByPlaceholderText('cabreu145@gmail.com')
-    await user.clear(testEmailInput)
-    await user.type(testEmailInput, 'cabreu145@gmail.com')
-    await user.click(screen.getByRole('button', { name: /Enviar correo de prueba/i }))
+    const destino = screen.getByLabelText('Enviar correo de prueba a')
+    expect(destino).toHaveValue('contacto@casascarlatta.mx')
+    await user.clear(destino)
+    await user.type(destino, 'prueba@demo.local')
+    await user.click(screen.getByRole('button', { name: 'Enviar correo de prueba' }))
 
-    expect(testMutateAsync).toHaveBeenCalledWith({ toEmail: 'cabreu145@gmail.com' })
-    expect(toastSuccess).toHaveBeenCalledWith('Correo enviado correctamente.')
+    expect(testMutateAsync).toHaveBeenCalledWith({ toEmail: 'prueba@demo.local' })
+    expect(toastSuccess).toHaveBeenCalledWith('Correo de prueba enviado a prueba@demo.local.')
   })
 
-  test('outbox renderiza historial y retry', async () => {
+  test('bandeja de salida muestra estado, tipo y permite reintentar', async () => {
+    const user = userEvent.setup()
+    retryMutateAsync.mockResolvedValue({})
     await renderSection()
 
-    expect(screen.getByText(/cliente@demo\.local/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Retry/i })).toBeEnabled()
+    expect(screen.getByText('Bandeja de salida')).toBeInTheDocument()
+    expect(screen.getByText('cliente@demo.local')).toBeInTheDocument()
+    expect(screen.getByText('Fallido')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Reintentar/ }))
+    expect(retryMutateAsync).toHaveBeenCalledWith(1)
+    expect(toastSuccess).toHaveBeenCalledWith('El correo volvió a la cola de envío.')
   })
 })

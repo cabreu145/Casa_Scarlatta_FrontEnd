@@ -13,7 +13,7 @@ import styles from './CortesiaCoach.module.css'
  * El coach da un lugar de cortesía en SU clase (por ejemplo, cuando el estudio está cerrado y no hay recepción).
  * Muestra cuántas le quedan en el mes; el límite lo pone el admin en Configuración.
  */
-export default function CortesiaCoach({ occurrenceId, lugaresLibres = 0 }) {
+export default function CortesiaCoach({ occurrenceId, lugaresLibres = 0, titulo = 'Lugar de cortesía', mostrarResumen = true, onAsignada }) {
   const queryClient = useQueryClient()
   const [abierto, setAbierto] = useState(false)
   const [texto, setTexto] = useState('')
@@ -46,6 +46,7 @@ export default function CortesiaCoach({ occurrenceId, lugaresLibres = 0 }) {
       setElegido(null)
       queryClient.invalidateQueries({ queryKey: ['cortesiaCoach', 'resumen'] })
       queryClient.invalidateQueries({ queryKey: ['occurrenceRoster', occurrenceId] })
+      onAsignada?.()
     },
     onError: (error) => {
       toast.error(error?.message || 'No se pudo asignar la cortesía. Intenta de nuevo.')
@@ -61,9 +62,11 @@ export default function CortesiaCoach({ occurrenceId, lugaresLibres = 0 }) {
     <div className={styles.caja}>
       <div className={styles.encabezado}>
         <div>
-          <div className={styles.titulo}><Gift size={16} aria-hidden="true" /> Lugar de cortesía</div>
+          <div className={styles.titulo}><Gift size={16} aria-hidden="true" /> {titulo}</div>
           <div className={styles.sub}>
-            {resumenQuery.isLoading
+            {!mostrarResumen
+              ? `${lugaresLibres} ${lugaresLibres === 1 ? 'lugar libre' : 'lugares libres'}`
+              : resumenQuery.isLoading
               ? 'Revisando tus cortesías del mes…'
               : resumenQuery.isError
                 ? 'No se pudo revisar cuántas cortesías te quedan.'

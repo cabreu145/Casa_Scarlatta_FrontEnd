@@ -187,7 +187,7 @@ export default function RecentPaymentsStatusPanel({ enabled, onFinancialRefreshR
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 16 }}>
         <div>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontStyle: 'italic', fontWeight: 400, margin: 0 }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0 }}>
             Estado de pagos recientes
           </h2>
           <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)' }}>

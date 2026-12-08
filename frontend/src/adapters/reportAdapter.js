@@ -291,6 +291,10 @@ function mapClientRetentionDetail(item = {}) {
 
 export function mapBackendClientRetentionReportToFrontend(payload = {}) {
   const summary = payload.summary ?? {}
+  // Lista = recurrentes activos: más de 2 compras y sin estar en riesgo (el backend ya filtra; se repite por si
+  // responde una versión vieja). Los «en riesgo» solo cuentan en el resumen.
+  const minPurchases = toNumber(summary.min_purchases ?? summary.minPurchases, 3)
+  const detail = (payload.detail ?? []).map(mapClientRetentionDetail).filter((row) => row.purchasesCount >= minPurchases && row.status !== 'en_riesgo')
   return {
     riskThresholdDays: toNumber(payload.risk_threshold_days ?? payload.riskThresholdDays, 45),
     summary: {
@@ -298,8 +302,11 @@ export function mapBackendClientRetentionReportToFrontend(payload = {}) {
       recurringClients: toNumber(summary.recurring_clients ?? summary.recurringClients, 0),
       recurrenceRatePct: toNumber(summary.recurrence_rate_pct ?? summary.recurrenceRatePct, 0),
       atRiskClients: toNumber(summary.at_risk_clients ?? summary.atRiskClients, 0),
+      frequentClients: toNumber(summary.frequent_clients ?? summary.frequentClients, detail.length),
+      occasionalClients: toNumber(summary.occasional_clients ?? summary.occasionalClients, 0),
+      minPurchases,
     },
-    detail: (payload.detail ?? []).map(mapClientRetentionDetail),
+    detail,
     raw: payload,
   }
 }

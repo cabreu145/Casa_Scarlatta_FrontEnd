@@ -18,15 +18,9 @@ const rolDashboard = {
   cajero_pos: '/cajero/dashboard',
 }
 
+// El estilo del campo vive en Login.module.css (.field input); aquí solo el espacio para el ojo.
 const underlineInputStyle = {
-  background: 'transparent',
-  border: 'none',
-  borderBottom: '1.5px solid rgba(0,0,0,0.18)',
-  borderRadius: 0,
-  padding: '10px 40px 10px 0',
-  fontSize: 15,
-  width: '100%',
-  outline: 'none',
+  paddingRight: 48,
 }
 
 function LegalModal({ titulo, children, onClose }) {
@@ -96,7 +90,7 @@ export default function Login() {
       <div className={styles.inner}>
         {mode === 'login' ? (
           <div className={styles.header}>
-            <span className={styles.headerLabel}>BIENVENIDO</span>
+            <span className={styles.headerLabel}>Bienvenido</span>
             <h1 className={styles.headerTitle}>Inicia sesión</h1>
             <p className={styles.headerSubtitle}>
               {reservation.selectedClass
@@ -110,6 +104,7 @@ export default function Login() {
           </div>
         )}
 
+        <div className={styles.card}>
         <div className={styles.toggle}>
           <button
             className={`${styles.toggleBtn} ${mode === 'login' ? styles.toggleActive : ''}`}
@@ -130,6 +125,12 @@ export default function Login() {
           : <RegisterForm onSuccess={() => setMode('login')} LegalModal={LegalModal} />}
 
         <SocialAuthButtons onSuccess={handleSocialSuccess} />
+        </div>
+
+        <p className={styles.trust}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          Tu información está protegida.
+        </p>
       </div>
     </main>
   )

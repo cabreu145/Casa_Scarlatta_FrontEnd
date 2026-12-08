@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useCallback } from 'react'
 import { useCoachesStore } from '../stores/coachesStore'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
+import { contenidoDePagina } from '@/features/sitioWeb/contenidoSitio'
 import { isVideoMediaUrl } from '@/adapters/siteConfigurationAdapter'
 import { resolveCoachAvatarUrl } from '@/adapters/coachAdapter'
 import { getPublicCoachesApi } from '@/services/coachesApiService'
@@ -21,6 +22,7 @@ export default function Nosotros() {
   const useApiMode = import.meta.env.VITE_USE_API_CLASSES === 'true'
   const coachesActivos = todosCoaches.filter((c) => c.activo !== false)
   const cfg = useEffectiveSiteConfiguration()
+  const textos = contenidoDePagina(cfg.config, 'nosotros')
   const carouselImages = cfg.get('carouselNosotros')
   const [current, setCurrent] = useState(0)
   const [filtro, setFiltro] = useState('Todas')
@@ -132,8 +134,8 @@ export default function Nosotros() {
       {cfg.get('nosotrosReglamento') && (
         <section className={styles.reglamentoSec}>
           <div className={styles.reglamentoInner}>
-            <p className={styles.reglamentoLabel}>Reglamento</p>
-            <h2 className={styles.reglamentoTitle}>Nuestras reglas</h2>
+            <p className={styles.reglamentoLabel}>{textos.reglamento.etiqueta}</p>
+            <h2 className={styles.reglamentoTitle}>{textos.reglamento.titulo}</h2>
             <div className={styles.reglamentoDivider} />
             <p className={styles.reglamentoBody}>{cfg.get('nosotrosReglamento')}</p>
           </div>
@@ -143,8 +145,8 @@ export default function Nosotros() {
       {/* SECCIÓN 2 — COACHES */}
       <section className={styles.coachesSec}>
         <div className={styles.coachesHeader}>
-          <span className={styles.coachesLabel}>Nuestro equipo</span>
-          <h2 className={styles.coachesTitle}>COACHES</h2>
+          <span className={styles.coachesLabel}>{textos.coaches.etiqueta}</span>
+          <h2 className={styles.coachesTitle}>{textos.coaches.titulo}</h2>
           <div className={styles.coachesDivider} />
         </div>
 

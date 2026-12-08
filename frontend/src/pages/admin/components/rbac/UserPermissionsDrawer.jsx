@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import styles from '../../AdminPanel.module.css'
+import { GRUPOS_PERMISOS, TEXTO_PERMISO } from './catalogoPermisos'
+
+const nombreModulo = (modulo) => GRUPOS_PERMISOS.find((g) => g.modulos.includes(modulo))?.nombre ?? modulo
+const nombrePermiso = (key) => TEXTO_PERMISO[key]?.[0] ?? key
 
 function groupPermissionItems(items = []) {
   return items.reduce((acc, item) => {
@@ -25,14 +29,19 @@ export default function UserPermissionsDrawer({
   onSave,
 }) {
   const [overrides, setOverrides] = useState([])
+  const [detalleVisto, setDetalleVisto] = useState(null)
 
-  useEffect(() => {
-    if (!open) return
-    setOverrides((permissionsDetail?.overrides ?? []).map((override) => ({
-      permissionKey: override.permissionKey ?? '',
-      effect: override.effect ?? 'deny',
-    })))
-  }, [open, permissionsDetail])
+  // Al abrir (o al llegar los datos) se carga lo que tiene guardado la persona.
+  const claveDetalle = open ? permissionsDetail : null
+  if (claveDetalle !== detalleVisto) {
+    setDetalleVisto(claveDetalle)
+    if (claveDetalle) {
+      setOverrides((claveDetalle.overrides ?? []).map((override) => ({
+        permissionKey: override.permissionKey ?? '',
+        effect: override.effect ?? 'deny',
+      })))
+    }
+  }
 
   const rolePermissionsByModule = useMemo(
     () => groupPermissionItems(permissionsDetail?.rolePermissions ?? []),
@@ -50,7 +59,7 @@ export default function UserPermissionsDrawer({
       <div className={styles.modal} style={{ maxWidth: 860, width: '92vw', maxHeight: '90vh', overflowY: 'auto' }}>
         <div className={styles.modalHeader}>
           <div>
-            <div className={styles.modalTitle}>Permisos efectivos</div>
+            <div className={styles.modalTitle}>Permisos de la persona</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
               {user?.name || 'Usuario'} · {permissionsDetail?.roleName || permissionsDetail?.roleCode || permissionsDetail?.role || user?.roleName || user?.roleCode}
             </div>
@@ -59,19 +68,19 @@ export default function UserPermissionsDrawer({
         </div>
 
         {isLoading ? (
-          <div style={{ padding: 16, color: 'var(--text-muted)' }}>Cargando permisos...</div>
+          <div style={{ padding: 16, color: 'var(--text-muted)' }}>Cargando permisos…</div>
         ) : (
           <div style={{ display: 'grid', gap: 16 }}>
             <section>
               <h4 style={{ marginBottom: 8 }}>Permisos del rol</h4>
               {Object.keys(rolePermissionsByModule).length === 0 ? (
-                <div style={{ color: 'var(--text-muted)' }}>Sin permisos en rol base.</div>
+                <div style={{ color: 'var(--text-muted)' }}>Su rol no tiene permisos.</div>
               ) : (
                 Object.entries(rolePermissionsByModule).map(([moduleKey, keys]) => (
                   <div key={moduleKey} style={{ marginBottom: 10 }}>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{moduleKey}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{nombreModulo(moduleKey)}</div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {keys.map((key) => <span key={key} className={styles.miniTag}>{key}</span>)}
+                      {keys.map((key) => <span key={key} className={styles.miniTag} title={key}>{nombrePermiso(key)}</span>)}
                     </div>
                   </div>
                 ))
@@ -79,33 +88,37 @@ export default function UserPermissionsDrawer({
             </section>
 
             <section>
-              <h4 style={{ marginBottom: 8 }}>Overrides</h4>
+              <h4 style={{ marginBottom: 8 }}>Permisos individuales (además de su rol)</h4>
               <div style={{ display: 'grid', gap: 10 }}>
                 {overrides.map((override, index) => (
-                  <div key={`${override.permissionKey}-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 160px auto', gap: 8, alignItems: 'center' }}>
+                  <div key={`${override.permissionKey}-${index}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                     <select
                       className={styles.formSelect}
+                      style={{ flex: '1 1 220px', minWidth: 0 }}
+                      aria-label="Acción"
                       value={override.permissionKey}
                       disabled={!canManage || isSaving}
                       onChange={(event) => setOverrides((current) => current.map((item, itemIndex) => (
                         itemIndex === index ? { ...item, permissionKey: event.target.value } : item
                       )))}
                     >
-                      <option value="">Selecciona permiso</option>
+                      <option value="">Elige una acción</option>
                       {permissionsCatalog.map((permission) => (
-                        <option key={permission.key} value={permission.key}>{permission.key}</option>
+                        <option key={permission.key} value={permission.key}>{nombreModulo(permission.module)} · {nombrePermiso(permission.key)}</option>
                       ))}
                     </select>
                     <select
                       className={styles.formSelect}
+                      style={{ flex: '0 1 140px' }}
+                      aria-label="Permitir o quitar"
                       value={override.effect}
                       disabled={!canManage || isSaving}
                       onChange={(event) => setOverrides((current) => current.map((item, itemIndex) => (
                         itemIndex === index ? { ...item, effect: event.target.value } : item
                       )))}
                     >
-                      <option value="allow">allow</option>
-                      <option value="deny">deny</option>
+                      <option value="allow">Permitir</option>
+                      <option value="deny">Quitar</option>
                     </select>
                     {canManage && (
                       <button
@@ -119,7 +132,7 @@ export default function UserPermissionsDrawer({
                   </div>
                 ))}
                 {overrides.length === 0 && (
-                  <div style={{ color: 'var(--text-muted)' }}>Sin overrides directos.</div>
+                  <div style={{ color: 'var(--text-muted)' }}>No tiene permisos individuales: usa solo los de su rol.</div>
                 )}
                 {canManage && (
                   <button
@@ -127,22 +140,22 @@ export default function UserPermissionsDrawer({
                     onClick={() => setOverrides((current) => [...current, { permissionKey: '', effect: 'deny' }])}
                     disabled={isSaving}
                   >
-                    + Agregar override
+                    + Agregar permiso individual
                   </button>
                 )}
               </div>
             </section>
 
             <section>
-              <h4 style={{ marginBottom: 8 }}>Permisos efectivos finales</h4>
+              <h4 style={{ marginBottom: 8 }}>Lo que puede hacer en total</h4>
               {Object.keys(effectivePermissionsByModule).length === 0 ? (
-                <div style={{ color: 'var(--text-muted)' }}>Sin permisos efectivos.</div>
+                <div style={{ color: 'var(--text-muted)' }}>No tiene ningún permiso.</div>
               ) : (
                 Object.entries(effectivePermissionsByModule).map(([moduleKey, keys]) => (
                   <div key={moduleKey} style={{ marginBottom: 10 }}>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{moduleKey}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{nombreModulo(moduleKey)}</div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {keys.map((key) => <span key={key} className={styles.miniTag}>{key}</span>)}
+                      {keys.map((key) => <span key={key} className={styles.miniTag} title={key}>{nombrePermiso(key)}</span>)}
                     </div>
                   </div>
                 ))
@@ -161,7 +174,7 @@ export default function UserPermissionsDrawer({
               onClick={() => onSave?.(overrides)}
               disabled={isSaving}
             >
-              {isSaving ? 'Guardando...' : 'Guardar overrides'}
+              {isSaving ? 'Guardando...' : 'Guardar permisos individuales'}
             </button>
           )}
         </div>

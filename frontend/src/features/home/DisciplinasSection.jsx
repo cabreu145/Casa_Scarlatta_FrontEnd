@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import MotionButton from '@/components/ui/MotionButton'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
+import { contenidoDePagina, urlMedia } from '@/features/sitioWeb/contenidoSitio'
 import styles from './DisciplinasSection.module.css'
 
 function buildCloudinarySrcset(url, widths) {
@@ -11,13 +12,14 @@ function buildCloudinarySrcset(url, widths) {
 export default function DisciplinasSection() {
   const navigate = useNavigate()
   const cfg = useEffectiveSiteConfiguration()
+  const textos = contenidoDePagina(cfg.config, 'inicio').disciplinas
 
   const disciplinas = [
     {
       key: 'stride',
-      logo: 'https://res.cloudinary.com/dtj8woibw/image/upload/w_800,f_auto,q_auto/v1781472997/STRYDE_X_T_bsgwov.png',
+      logo: urlMedia(textos.stryde.logo),
       logoAlt: 'STRYDE X',
-      subtexto: 'Alta intensidad',
+      subtexto: textos.stryde.subtexto,
       ruta: '/clases?tipo=Stride',
       rutaInfo: '/stryde-x',
       img: cfg.get('imagenStryde'),
@@ -25,9 +27,9 @@ export default function DisciplinasSection() {
     },
     {
       key: 'slow',
-      logo: 'https://res.cloudinary.com/dtj8woibw/image/upload/w_800,f_auto,q_auto/v1781472997/LOGO_SLOW_rvm3cv.png',
+      logo: urlMedia(textos.slow.logo),
       logoAlt: 'slow.',
-      subtexto: 'Movimiento consciente',
+      subtexto: textos.slow.subtexto,
       ruta: '/clases?tipo=Slow',
       rutaInfo: '/slow',
       img: cfg.get('imagenSlow'),
@@ -39,9 +41,11 @@ export default function DisciplinasSection() {
     <section className={styles.wrapper}>
       <div className={styles.intro}>
         <h2 className={styles.introTitle}>
-          IT'S NOT JUST<br />MOVEMENT
+          {String(textos.titulo).split('\n').map((linea, i, todas) => (
+            <span key={i}>{linea}{i < todas.length - 1 && <br />}</span>
+          ))}
         </h2>
-        <p className={styles.introSub}>IT'S A CONNECTION</p>
+        <p className={styles.introSub}>{textos.subtitulo}</p>
       </div>
       <div className={styles.cardsRow}>
         {disciplinas.map(({ key, logo, logoAlt, subtexto, ruta, rutaInfo, img, alt }) => (
@@ -65,7 +69,7 @@ export default function DisciplinasSection() {
             />
             <div className={styles.cardOverlay} aria-hidden="true" />
             <div className={styles.cardMotionBtn} onClick={e => { e.stopPropagation(); navigate(rutaInfo) }}>
-              <MotionButton label="Conocer más" onClick={() => navigate(rutaInfo)} />
+              <MotionButton label={textos.boton} onClick={() => navigate(rutaInfo)} />
             </div>
             <div className={styles.cardContent}>
               <span className={styles.cardSub}>{subtexto}</span>

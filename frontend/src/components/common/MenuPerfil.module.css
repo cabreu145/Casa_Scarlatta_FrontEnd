@@ -1,0 +1,138 @@
+/* Menú del perfil (coach y cliente). Igual al del panel de administración. */
+.wrap { position: relative; flex-shrink: 0; }
+
+.oscuro {
+  --mp-fondo-chip: rgba(255, 255, 255, 0.03);
+  --mp-borde: rgba(232, 164, 173, 0.16);
+  --mp-borde-hover: rgba(232, 164, 173, 0.4);
+  --mp-texto: #fff;
+  --mp-texto-2: rgba(255, 255, 255, 0.55);
+  --mp-fondo-menu: #1E1014;
+  --mp-hover: rgba(232, 164, 173, 0.1);
+  --mp-linea: rgba(255, 255, 255, 0.08);
+  --mp-foco: #E8A4AD;
+}
+
+.claro {
+  --mp-fondo-chip: #fff;
+  --mp-borde: #EDE5DE;
+  --mp-borde-hover: #EDB8BF;
+  --mp-texto: #2a1a1d;
+  --mp-texto-2: #8a7a74;
+  --mp-fondo-menu: #fff;
+  --mp-hover: #F5EFEA;
+  --mp-linea: #EDE5DE;
+  --mp-foco: #7B1E2B;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 10px 5px 14px;
+  background: var(--mp-fondo-chip);
+  border: 1px solid var(--mp-borde);
+  border-radius: 999px;
+  color: var(--mp-texto);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.chip:hover { border-color: var(--mp-borde-hover); }
+.chip:focus-visible { outline: 2px solid var(--mp-foco); outline-offset: 2px; }
+
+.texto {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+  max-width: 190px;
+  text-align: right;
+  line-height: 1.2;
+}
+
+.nombre,
+.detalle {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nombre { font-size: 13px; font-weight: 600; color: var(--mp-texto); }
+.detalle { font-size: 11px; font-weight: 500; color: var(--mp-texto-2); }
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #9B2D3C, #6B1F2A);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.flecha { flex-shrink: 0; color: var(--mp-texto-2); transition: transform 0.2s ease; }
+.flechaAbierta { transform: rotate(180deg); }
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--mp-fondo-menu);
+  border: 1px solid var(--mp-borde);
+  border-radius: 14px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+.cabecera {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--mp-linea);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--mp-texto);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover { background: var(--mp-hover); }
+.item:focus-visible { outline: 2px solid var(--mp-foco); outline-offset: -2px; }
+
+@media (max-width: 480px) {
+  /* En celular solo se ve el avatar + flecha; el nombre queda en el aria-label y en el menú. */
+  .texto { display: none; }
+  .chip { padding: 6px 8px 6px 7px; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flecha { transition: none; }
+}

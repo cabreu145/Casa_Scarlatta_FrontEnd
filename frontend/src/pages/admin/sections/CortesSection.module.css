@@ -11,8 +11,10 @@
 .turnoNombre {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
+  font-style: normal;
   color: #fff;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .turnoFecha { font-size: 13px; color: var(--muted); }
@@ -92,9 +94,10 @@
   margin: 0 0 4px;
   font-family: var(--font-display);
   font-size: 16px;
-  font-style: italic;
+  font-style: normal;
   font-weight: 500;
   color: #fff;
+  letter-spacing: -0.01em;
 }
 
 .bloqueTitulo svg { flex-shrink: 0; color: var(--blush); }

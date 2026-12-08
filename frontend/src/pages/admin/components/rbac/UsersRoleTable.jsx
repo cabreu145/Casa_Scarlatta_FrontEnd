@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import styles from '../../AdminPanel.module.css'
 
 export default function UsersRoleTable({
@@ -24,9 +24,6 @@ export default function UsersRoleTable({
   const [draftRoles, setDraftRoles] = useState({})
   const totalPages = Math.max(1, Math.ceil((total || 0) / pageSize))
 
-  useEffect(() => {
-    setDraftRoles(Object.fromEntries(users.map((user) => [user.id, user.roleCode || user.role || ''])))
-  }, [users])
 
   return (
     <div className={styles.card}>
@@ -34,7 +31,8 @@ export default function UsersRoleTable({
         <div className={styles.usersFilters} style={{ gap: 10 }}>
           <input
             className={styles.searchInput}
-            placeholder="Buscar usuario..."
+            placeholder="Buscar por nombre o correo…"
+            aria-label="Buscar persona"
             value={search}
             onChange={(event) => setSearch?.(event.target.value)}
           />
@@ -53,32 +51,30 @@ export default function UsersRoleTable({
       </div>
 
       {error && <div style={{ padding: 16, color: '#fca5a5' }}>{error}</div>}
-      {isLoading && <div style={{ padding: 16, color: 'var(--text-muted)' }}>Cargando usuarios RBAC...</div>}
+      {isLoading && <div style={{ padding: 16, color: 'var(--text-muted)' }}>Cargando personas…</div>}
 
       <div className={styles.tableWrap}>
         <table>
           <thead>
             <tr>
               <th>Nombre</th>
-              <th>Email</th>
+              <th>Correo</th>
               <th>Rol</th>
-              <th>RoleCode</th>
               <th>Estado</th>
-              <th>Overrides</th>
+              <th>Permisos individuales</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {!isLoading && users.length === 0 && (
-              <tr><td colSpan={7}>No hay usuarios para mostrar.</td></tr>
+              <tr><td colSpan={6}>No hay personas que coincidan.</td></tr>
             )}
             {users.map((user) => (
               <tr key={user.id}>
                 <td>{user.name || 'Sin nombre'}</td>
                 <td>{user.email || '-'}</td>
                 <td>{user.roleName || user.role || '-'}</td>
-                <td><code>{user.roleCode || '-'}</code></td>
-                <td>{user.status || '-'}</td>
+                <td>{user.status === 'active' ? 'Activo' : user.status === 'inactive' ? 'Inactivo' : (user.status || '-')}</td>
                 <td>{user.permissionOverridesCount ?? 0}</td>
                 <td>
                   <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -90,7 +86,7 @@ export default function UsersRoleTable({
                           onChange={(event) => setDraftRoles((current) => ({ ...current, [user.id]: event.target.value }))}
                           style={{ minWidth: 160 }}
                         >
-                          {roles.map((roleOption) => (
+                          {roles.filter((roleOption) => roleOption.isActive !== false || roleOption.code === (draftRoles[user.id] ?? user.roleCode)).map((roleOption) => (
                             <option key={roleOption.code || roleOption.id} value={roleOption.code}>{roleOption.name}</option>
                           ))}
                         </select>
@@ -104,7 +100,7 @@ export default function UsersRoleTable({
                     )}
                     {canViewPermissions && (
                       <button className={styles.coachBtn} onClick={() => onViewPermissions?.(user)}>
-                        Ver permisos
+                        Permisos individuales
                       </button>
                     )}
                   </div>

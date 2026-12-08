@@ -83,6 +83,22 @@ export function mapBackendRolesResponseToFrontend(payload = {}) {
 }
 
 export function mapBackendRbacUserToFrontend(item = {}) {
+  // El backend manda `role` como objeto { id, code, name, baseRole }; versiones viejas lo mandaban como texto.
+  const rolObjeto = item.role && typeof item.role === 'object' ? item.role : null
+  if (rolObjeto) {
+    return {
+      id: item.id ?? item.user_id ?? item.userId ?? null,
+      name: normalizeString(item.name ?? item.nombre ?? item.full_name ?? item.fullName),
+      email: normalizeString(item.email),
+      status: normalizeString(item.status ?? (normalizeBoolean(item.is_active ?? item.isActive, true) ? 'active' : 'inactive')),
+      role: normalizeString(rolObjeto.code),
+      roleId: rolObjeto.id ?? null,
+      roleCode: normalizeString(rolObjeto.code),
+      roleName: normalizeString(rolObjeto.name ?? rolObjeto.code),
+      baseRole: normalizeString(rolObjeto.baseRole ?? rolObjeto.base_role),
+      permissionOverridesCount: normalizeNumber(item.permission_overrides_count ?? item.permissionOverridesCount, normalizeArray(item.overrides).length),
+    }
+  }
   return {
     id: item.id ?? item.user_id ?? item.userId ?? null,
     name: normalizeString(item.name ?? item.nombre ?? item.full_name ?? item.fullName),
@@ -100,11 +116,12 @@ export function mapBackendRbacUsersResponseToFrontend(payload = {}) {
 }
 
 export function mapBackendUserPermissionsToFrontend(payload = {}) {
+  const rolObjeto = payload.role && typeof payload.role === 'object' ? payload.role : null
   return {
     userId: payload.user_id ?? payload.userId ?? payload.id ?? null,
-    role: normalizeString(payload.role ?? payload.rol ?? payload.role_code ?? payload.roleCode),
-    roleCode: normalizeString(payload.role_code ?? payload.roleCode ?? payload.role ?? payload.rol),
-    roleName: normalizeString(payload.role_name ?? payload.roleName ?? payload.roleCode ?? payload.role_code),
+    role: normalizeString(rolObjeto ? rolObjeto.code : (payload.role ?? payload.rol ?? payload.role_code ?? payload.roleCode)),
+    roleCode: normalizeString(rolObjeto ? rolObjeto.code : (payload.role_code ?? payload.roleCode ?? payload.role ?? payload.rol)),
+    roleName: normalizeString(rolObjeto ? (rolObjeto.name ?? rolObjeto.code) : (payload.role_name ?? payload.roleName ?? payload.roleCode ?? payload.role_code)),
     rolePermissions: normalizeArray(payload.role_permissions ?? payload.rolePermissions).map((permission) => (
       typeof permission === 'string'
         ? normalizeString(permission)

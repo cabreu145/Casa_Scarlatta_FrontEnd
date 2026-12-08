@@ -43,6 +43,9 @@ import { normalizeDiscipline } from '@/utils/discipline'
 import PaginationControls from '@/components/ui/PaginationControls'
 import { clampPage, paginateArray } from '@/utils/paginationUtils'
 import CoachAvatar from '@/components/common/CoachAvatar'
+import MenuPerfil from '@/components/common/MenuPerfil'
+import SeguridadCuenta from './SeguridadCuenta'
+import pp from './PerfilPremium.module.css'
 import CreditMovementsGroupedList from '@/components/financial/CreditMovementsGroupedList'
 import NotificationsPanel from '@/components/layout/NotificationsPanel'
 import {
@@ -76,8 +79,8 @@ const SECTION_META = {
   inicio:   { title: 'Inicio',             sub: 'Jueves, 24 de abril · Casa Scarlatta' },
   clases:   { title: 'Mis Clases',         sub: 'Clases reservadas'                    },
   reservar: { title: 'Reservar Clase',     sub: 'Clases disponibles esta semana'       },
-  perfil:   { title: 'Mi Perfil',          sub: 'Información personal'                 },
-  pagos:    { title: 'Paquetes & Pagos',   sub: 'Plan actual y transacciones'          },
+  perfil:   { title: 'Mi Perfil',          sub: 'Gestiona tu información personal'      },
+  pagos:    { title: 'Paquetes & Pagos',   sub: 'Administra tu plan y revisa tus pagos' },
 }
 
 // â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -474,6 +477,12 @@ export default function ClientPanel() {
   // â”€â”€ Datos del usuario â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const userName = usuario?.nombre ?? 'Cliente'
   const userInitial = userName.charAt(0).toUpperCase()
+  const cerrarSesion = async () => {
+    setIsSidebarOpen(false)
+    await logout()
+    toast.success('Sesión cerrada. ¡Hasta pronto!')
+    navigate('/', { replace: true })
+  }
   const effectiveFinancialState = useApiFinancialState ? apiFinancialState : financialState
   const effectiveActiveMembership = useApiFinancialState ? (apiFinancialState?.activeMembership ?? null) : activeMembership
   const effectiveCreditsBalance = useApiFinancialState ? (apiFinancialState?.creditsBalance ?? creditsBalance) : creditsBalance
@@ -858,16 +867,16 @@ export default function ClientPanel() {
     {
       label: 'Principal',
       links: [
-        { key: 'inicio',   icon: Home,        label: 'Inicio'        },
-        { key: 'clases',   icon: CalendarDays, label: 'Mis Clases', badge: misClasesPageState.total},
-        { key: 'reservar', icon: PlusCircle,   label: 'Reservar Clase' },
+        { key: 'inicio',   icon: Home,         label: 'Inicio',         color: '#F2B8C0' },
+        { key: 'clases',   icon: CalendarDays, label: 'Mis Clases',     color: '#7DB4F5', badge: misClasesPageState.total },
+        { key: 'reservar', icon: PlusCircle,   label: 'Reservar Clase', color: '#7FD69C' },
       ],
     },
     {
       label: 'Cuenta',
       links: [
-        { key: 'perfil', icon: User,       label: 'Mi Perfil'        },
-        { key: 'pagos',  icon: CreditCard, label: 'Paquetes & Pagos' },
+        { key: 'perfil', icon: User,       label: 'Mi Perfil',        color: '#C9A7F5' },
+        { key: 'pagos',  icon: CreditCard, label: 'Paquetes & Pagos', color: '#F2B36B' },
       ],
     },
   ]
@@ -891,10 +900,13 @@ export default function ClientPanel() {
         {navGroups.map(group => (
           <nav key={group.label} className={s.navGroup}>
             <div className={s.navGroupLabel}>{group.label}</div>
-            {group.links.map(({ key, icon: Icon, label, badge }) => (
+            {group.links.map(({ key, icon: Icon, label, color, badge }) => (
               <button
                 key={key}
+                type="button"
                 className={`${s.navLink} ${activeSection === key ? s.active : ''}`}
+                style={{ '--nav-icon-color': color }}
+                aria-current={activeSection === key ? 'page' : undefined}
                 onClick={() => goToAndClose(key)}
               >
                 <span className={s.navIcon}><Icon size={16} strokeWidth={1.8} /></span>
@@ -906,12 +918,12 @@ export default function ClientPanel() {
         ))}
 
         <div className={s.sidebarFooter}>
-          <button className={s.logoutLink} onClick={() => { logout(); setIsSidebarOpen(false); navigate('/') }}>
+          <button type="button" className={s.backBtn} onClick={() => { setIsSidebarOpen(false); navigate('/') }}>
+            <ArrowLeft size={13} /> Volver al sitio
+          </button>
+          <button type="button" className={s.logoutLink} onClick={cerrarSesion}>
             <LogOut size={14} strokeWidth={2} />
             Cerrar sesión
-          </button>
-          <button className={s.backBtn} onClick={() => { setIsSidebarOpen(false); navigate('/') }}>
-            <ArrowLeft size={13} /> Volver al sitio
           </button>
         </div>
       </aside>
@@ -933,13 +945,15 @@ export default function ClientPanel() {
             <div className={s.topbarSub}>{activeSection === 'inicio' ? `${fechaHoyStr} · Casa Scarlatta` : meta.sub}</div>
           </div>
           <div className={s.topbarRight}>
-            <div className={s.topbarProfile}>
-              <div>
-                <div className={s.topbarName}>{userName}</div>
-                <div className={s.topbarPlan}>Paquete {planNombre} · {displayClases} clases</div>
-              </div>
-              <div className={s.topbarAvatar}>{userInitial}</div>
-            </div>
+            <MenuPerfil
+              tono="claro"
+              nombre={userName}
+              detalle={`Paquete ${planNombre} · ${displayClases} clases`}
+              correo={usuario?.email}
+              avatar={<span className={s.topbarAvatar} aria-hidden="true">{userInitial}</span>}
+              onInicio={() => { setIsSidebarOpen(false); navigate('/') }}
+              onCerrarSesion={cerrarSesion}
+            />
           </div>
         </div>
 
@@ -951,6 +965,7 @@ export default function ClientPanel() {
             {/* Hero */}
             <div className={s.heroCard}>
               <div className={s.heroLeft}>
+                <span className={s.heroTag}>Mi portal</span>
                 <div className={s.heroGreeting}>Hola, {userName.split(' ')[0]} 👋</div>
                 <div className={s.heroSub}>Bienvenido de vuelta a tu espacio · {fechaHoyStr}</div>
                 {nextClass && (
@@ -967,10 +982,20 @@ export default function ClientPanel() {
                     </div>
                   </div>
                 )}
-                <button className={s.btnHero} onClick={() => goTo('clases')}>
-                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-                  Ver clase
-                </button>
+                {!nextClass && (
+                  <p className={s.heroSinClase}>Aún no tienes clases reservadas. ¡Aparta tu lugar!</p>
+                )}
+                <div className={s.heroAcciones}>
+                  <button type="button" className={s.btnHero} onClick={() => goTo('reservar')}>
+                    <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                    Reservar clase
+                  </button>
+                  {nextClass && (
+                    <button type="button" className={s.btnHeroGhost} onClick={() => goTo('clases')}>
+                      Ver mis clases
+                    </button>
+                  )}
+                </div>
               </div>
               <div className={s.heroRight}>
                 <div className={s.classesRemainingRing}>
@@ -1052,59 +1077,6 @@ export default function ClientPanel() {
                 <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                 Renovar paquete
               </button>
-            </div>
-
-            <div className={s.card} style={{ marginTop: 18 }}>
-              <div className={s.cardHeader}>
-                <div>
-                  <div className={s.cardTitle}>Notificaciones recientes</div>
-                  <div className={s.cardSubtitle}>Actividad de tu cuenta</div>
-                </div>
-                <button type="button" className={`${s.btn} ${s.btnSm} ${s.btnOutline}`} onClick={() => setNotificationsOpen(true)}>
-                  Ver todas
-                </button>
-              </div>
-              <div className={s.cardBody}>
-                {notificationsQuery.isLoading ? (
-                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
-                    Cargando notificaciones...
-                  </div>
-                ) : notificationsQuery.error ? (
-                  <div style={{ textAlign: 'center', color: '#b42318', fontSize: 13, padding: '12px 0' }}>
-                    No se pudieron cargar tus notificaciones.
-                  </div>
-                ) : (notificationsQuery.data?.items ?? []).length === 0 ? (
-                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
-                    No tienes notificaciones recientes.
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: 10 }}>
-                    {(notificationsQuery.data?.items ?? []).map((item) => (
-                      <div
-                        key={item.id}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 12,
-                          border: '1px solid rgba(123,31,46,0.12)',
-                          background: item.read ? 'rgba(123,31,46,0.03)' : 'rgba(123,31,46,0.07)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{item.title}</div>
-                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.45 }}>
-                              {item.message}
-                            </div>
-                          </div>
-                          <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                            {item.category ?? 'sistema'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
             {/* Bottom 2-col */}
@@ -1224,13 +1196,65 @@ export default function ClientPanel() {
                 </div>
               </div>
             </div>
+            <div className={s.card} style={{ marginTop: 4 }}>
+              <div className={s.cardHeader}>
+                <div>
+                  <div className={s.cardTitle}>Notificaciones recientes</div>
+                  <div className={s.cardSubtitle}>Actividad de tu cuenta</div>
+                </div>
+                <button type="button" className={`${s.btn} ${s.btnSm} ${s.btnOutline}`} onClick={() => setNotificationsOpen(true)}>
+                  Ver todas
+                </button>
+              </div>
+              <div className={s.cardBody}>
+                {notificationsQuery.isLoading ? (
+                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
+                    Cargando notificaciones...
+                  </div>
+                ) : notificationsQuery.error ? (
+                  <div style={{ textAlign: 'center', color: '#b42318', fontSize: 13, padding: '12px 0' }}>
+                    No se pudieron cargar tus notificaciones.
+                  </div>
+                ) : (notificationsQuery.data?.items ?? []).length === 0 ? (
+                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
+                    No tienes notificaciones recientes.
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    {(notificationsQuery.data?.items ?? []).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          border: '1px solid rgba(123,31,46,0.12)',
+                          background: item.read ? 'rgba(123,31,46,0.03)' : 'rgba(123,31,46,0.07)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{item.title}</div>
+                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.45 }}>
+                              {item.message}
+                            </div>
+                          </div>
+                          <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                            {item.category ?? 'sistema'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
           </div>
 
           {/* â•â•â• MIS CLASES â•â•â• */}
           <div className={`${s.section} ${activeSection === 'clases' ? s.active : ''}`}>
 	            <div className={s.clasesTopRow}>
 	              <div>
-	                <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)', marginBottom: 4 }}>Mis Clases</h1>
 	                <p style={{ fontSize: 13, color: 'var(--muted)' }}>
 	                  {misClasesStatusFilter === 'all'
 	                    ? `${useApiReservations ? (misClasesPageState.total ?? 0) : reservasUsuario.filter(r => r.estado !== 'cancelada').length} clases reservadas en total`
@@ -1556,124 +1580,116 @@ export default function ClientPanel() {
 
           {/* â•â•â• PERFIL â•â•â• */}
           <div className={`${s.section} ${activeSection === 'perfil' ? s.active : ''}`}>
-            <div style={{ marginBottom: 28 }}>
-              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)' }}>Mi Perfil</h1>
-              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>Gestiona tu Información personal</p>
-            </div>
-            <div className={s.grid2} style={{ alignItems: 'start' }}>
-              <div className={s.card}>
-                <div className={s.profileAvatarWrap}>
-                  <div className={s.profileAvatarLg}>{userInitial}</div>
-                  <div className={s.profileNameDisplay}>{userName}</div>
-                  <span className={s.profilePlanTag}>
-                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><path d="M5 0L6.12 3.45H9.76L6.82 5.57L7.94 9.02L5 6.9L2.06 9.02L3.18 5.57L0.24 3.45H3.88L5 0Z"/></svg>
-                    {planNombre}
+            <section className={pp.membresia} aria-label="Tu membresía">
+              <div className={pp.membresiaBrillo} aria-hidden="true" />
+              <div className={pp.membresiaPerfil}>
+                <div className={pp.avatarAnillo}>
+                  <div className={pp.avatar}>{userInitial}</div>
+                </div>
+                <div className={pp.membresiaTexto}>
+                  <span className={pp.membresiaEtiqueta}>Miembro Casa Scarlatta</span>
+                  <h2 className={pp.membresiaNombre}>{userName}</h2>
+                  {usuario?.email && <p className={pp.membresiaCorreo}>{usuario.email}</p>}
+                  <span className={pp.planChip}>
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M5 0L6.12 3.45H9.76L6.82 5.57L7.94 9.02L5 6.9L2.06 9.02L3.18 5.57L0.24 3.45H3.88L5 0Z"/></svg>
+                    Paquete {planNombre}
                   </span>
-                  <div className={s.miniStats}>
-                    <div>
-                      <div className={s.miniStatNum}>
-                        {reservasUsuario.filter((r) => r.estado === 'confirmada' || r.estado === 'completada').length}
-                      </div>
-                      <div className={s.miniStatLabel}>Clases tomadas</div>
+                </div>
+              </div>
+              <dl className={pp.membresiaStats}>
+                <div className={pp.statCaja}>
+                  <dt>Clases tomadas</dt>
+                  <dd>{reservasUsuario.filter((r) => r.estado === 'confirmada' || r.estado === 'completada').length}</dd>
+                </div>
+                <div className={pp.statCaja}>
+                  <dt>Disponibles</dt>
+                  <dd>{displayClases}</dd>
+                </div>
+                <div className={pp.statCaja}>
+                  <dt>Reservas totales</dt>
+                  <dd>{reservasUsuario.length}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <div className={pp.columnas}>
+              <section className={pp.tarjeta} aria-labelledby="info-personal-titulo">
+                <header className={pp.cabecera}>
+                  <span className={pp.iconoCabecera} aria-hidden="true"><User size={20} /></span>
+                  <div>
+                    <h3 id="info-personal-titulo" className={pp.titulo}>Información personal</h3>
+                    <p className={pp.subtitulo}>Mantén tus datos al día para que el estudio pueda contactarte.</p>
+                  </div>
+                </header>
+                <form className={pp.cuerpo} onSubmit={handleGuardarPerfil}>
+                  <div className={pp.campo}>
+                    <label htmlFor="perfil-nombre" className={pp.etiqueta}>Nombre completo</label>
+                    <input
+                      id="perfil-nombre"
+                      className={pp.input}
+                      type="text"
+                      autoComplete="name"
+                      value={perfilForm?.nombreCompleto ?? ''}
+                      onChange={(e) => {
+                        setIsPerfilDirty(true)
+                        setPerfilForm((p) => ({ ...(p ?? {}), nombreCompleto: e.target.value }))
+                      }}
+                    />
+                  </div>
+                  <div className={pp.campo}>
+                    <label htmlFor="perfil-correo" className={pp.etiqueta}>Correo electrónico</label>
+                    <input id="perfil-correo" className={`${pp.input} ${pp.inputBloqueado}`} type="email" value={perfilForm?.email ?? ''} readOnly />
+                    <p className={pp.ayuda}>Tu correo no se puede cambiar desde aquí. Si necesitas cambiarlo, pide ayuda en recepción.</p>
+                  </div>
+                  <div className={pp.fila}>
+                    <div className={pp.campo}>
+                      <label htmlFor="perfil-telefono" className={pp.etiqueta}>Teléfono</label>
+                      <input
+                        id="perfil-telefono"
+                        className={pp.input}
+                        type="tel"
+                        autoComplete="tel"
+                        value={perfilForm?.telefono ?? ''}
+                        onChange={(e) => {
+                          setIsPerfilDirty(true)
+                          setPerfilForm((p) => ({ ...(p ?? {}), telefono: e.target.value }))
+                        }}
+                      />
                     </div>
-                    <div className={s.miniStatDivider} />
-                    <div>
-                      <div className={s.miniStatNum}>{displayClases}</div>
-                      <div className={s.miniStatLabel}>Disponibles</div>
-                    </div>
-                    <div className={s.miniStatDivider} />
-                    <div>
-                      <div className={s.miniStatNum}>{reservasUsuario.length}</div>
-                      <div className={s.miniStatLabel}>Reservas totales</div>
+                    <div className={pp.campo}>
+                      <label htmlFor="perfil-genero" className={pp.etiqueta}>Género</label>
+                      <select
+                        id="perfil-genero"
+                        className={pp.input}
+                        value={perfilForm?.genero ?? 'prefiero_no_decir'}
+                        onChange={(e) => {
+                          setIsPerfilDirty(true)
+                          setPerfilForm((p) => ({ ...(p ?? {}), genero: e.target.value }))
+                        }}
+                      >
+                        <option value="masculino">Masculino</option>
+                        <option value="femenino">Femenino</option>
+                        <option value="prefiero_no_decir">Prefiero no decir</option>
+                      </select>
                     </div>
                   </div>
-                </div>
-              </div>
+                  <div className={pp.acciones}>
+                    <button type="button" className={pp.btnSecundario} onClick={initPerfilForm}>
+                      Cancelar
+                    </button>
+                    <button type="submit" className={pp.btnPrincipal} disabled={guardandoPerfil}>
+                      {guardandoPerfil ? 'Guardando…' : 'Guardar cambios'}
+                    </button>
+                  </div>
+                </form>
+              </section>
 
-              <div className={s.card}>
-                <div className={s.cardHeader}>
-                  <div className={s.cardTitle}>Información personal</div>
-                </div>
-                <div className={s.cardBody}>
-                  <form onSubmit={handleGuardarPerfil}>
-                    <div className={s.formRow}>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Nombre completo</label>
-                        <input
-                          className={s.formInput}
-                          type="text"
-                          value={perfilForm?.nombreCompleto ?? ''}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), nombreCompleto: e.target.value }))
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <div className={s.formGroup}>
-                      <label className={s.formLabel}>Correo electrónico</label>
-                      <input className={s.formInput} type="email" value={perfilForm?.email ?? ''} readOnly
-                        style={{ opacity: 0.6, cursor: 'not-allowed' }} />
-                    </div>
-                    <div className={s.formRow}>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Teléfono</label>
-                        <input
-                          className={s.formInput}
-                          type="tel"
-                          value={perfilForm?.telefono ?? ''}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), telefono: e.target.value }))
-                          }}
-                        />
-                      </div>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Género</label>
-                        <select
-                          className={s.formInput}
-                          value={perfilForm?.genero ?? 'prefiero_no_decir'}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), genero: e.target.value }))
-                          }}
-                        >
-                          <option value="masculino">Masculino</option>
-                          <option value="femenino">Femenino</option>
-                          <option value="prefiero_no_decir">Prefiero no decir</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
-                      <button
-                        type="button"
-                        className={`${s.btn} ${s.btnOutline}`}
-                        style={{ fontSize: 12, padding: '9px 20px' }}
-                        onClick={initPerfilForm}
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        className={`${s.btn} ${s.btnPrimary}`}
-                        style={{ fontSize: 12, padding: '9px 20px' }}
-                        disabled={guardandoPerfil}
-                      >
-                        {guardandoPerfil ? 'Guardando…' : 'Guardar cambios'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
+              {useApiAuth && <SeguridadCuenta />}
             </div>
           </div>
 
           {/* â•â•â• PAGOS â•â•â• */}
           <div className={`${s.section} ${activeSection === 'pagos' ? s.active : ''}`}>
-            <div style={{ marginBottom: 28 }}>
-              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)' }}>Paquetes & Pagos</h1>
-              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>Administra tu plan y revisa tus pagos</p>
-            </div>
 
             <div className={s.planCurrent}>
               <div className={s.planNameTag}>Plan activo</div>
@@ -1776,7 +1792,7 @@ export default function ClientPanel() {
                                 </div> */}
                               </div>
                               <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--muted)' }}>
-                                {membership.status ?? 'active'}
+                                {({ active: 'Activa', expired: 'Vencida', cancelled: 'Cancelada', canceled: 'Cancelada', paused: 'En pausa', pending: 'Pendiente' })[String(membership.status ?? 'active').toLowerCase()] ?? membership.status}
                               </div>
                             </div>
 
@@ -1832,7 +1848,7 @@ export default function ClientPanel() {
             )}
 
             <div style={{ marginBottom: 20 }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontStyle: 'italic', color: 'var(--ink)', marginBottom: 4 }}>Nuestros planes</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, color: 'var(--ink)', marginBottom: 4 }}>Nuestros planes</div>
               <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>Elige el que mejor se adapte a tu ritmo</div>
               {selectedPackage && (
                 <div style={{
@@ -1944,7 +1960,6 @@ export default function ClientPanel() {
                         <div style={{
                           fontFamily: 'var(--font-display)',
                           fontSize: 18,
-                          fontStyle: 'italic',
                           textDecoration: 'line-through',
                           opacity: 0.35,
                           color: isFeatured ? '#fff' : 'var(--wine)',
@@ -2075,11 +2090,11 @@ export default function ClientPanel() {
             </div>
 
             <RecentPaymentsStatusPanel enabled={useApiFinancialState && activeSection === 'pagos'} onFinancialRefreshRequested={requestFinancialRefresh} />
-              <br />
+
+            <h2 className={s.tituloSeccion}>{useApiFinancialState ? 'Historial de créditos' : 'Historial de pagos'}</h2>
             <div className={s.card}>
               <div className={s.cardHeader}>
-                <div className={s.cardTitle}>{useApiFinancialState ? 'Historial de créditos' : 'Historial de pagos'}</div>
-                <div className={s.cardSubtitle}>{useApiFinancialState ? 'Cada lugar reservado consume 1 crédito. Si reservas varios lugares, aparecerán agrupados por clase.' : 'Últimas transacciones'}</div>
+                <div className={s.cardSubtitle} style={{ marginTop: 0 }}>{useApiFinancialState ? 'Cada lugar reservado usa 1 crédito. Si reservas varios lugares, aparecen agrupados por clase.' : 'Últimas transacciones'}</div>
               </div>
               <div className={s.cardBody}>
                 {useApiFinancialState && apiCreditMovementsPage.isLoading ? (
@@ -2091,14 +2106,16 @@ export default function ClientPanel() {
                     No se pudieron cargar movimientos de crédito.
                   </div>
                 ) : useApiFinancialState && (apiCreditMovementsPage.total ?? 0) === 0 && historialPagos.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--muted)', fontSize: 13 }}>
-                    Aún no hay movimientos de crédito para este paquete.
+                  <div className={s.vacioBonito}>
+                    <CreditCard size={26} strokeWidth={1.6} aria-hidden="true" />
+                    <span>Aún no hay movimientos de crédito para este paquete.</span>
                   </div>
                 ) : useApiFinancialState && (apiCreditMovementsPage.total ?? 0) > 0 ? (
                   <CreditMovementsGroupedList movements={loadedCreditMovements} variant="client" />
                 ) : historialPagos.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--muted)', fontSize: 13 }}>
-                    No hay transacciones registradas.
+                  <div className={s.vacioBonito}>
+                    <CreditCard size={26} strokeWidth={1.6} aria-hidden="true" />
+                    <span>Todavía no tienes pagos registrados.</span>
                   </div>
                 ) : (
                   paginatedFinancialHistory.items.map(tx => (
@@ -2157,7 +2174,7 @@ export default function ClientPanel() {
             <div style={{ width: 'min(520px, 100%)', borderRadius: 18, background: '#fff', boxShadow: '0 30px 80px rgba(0,0,0,0.2)', padding: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'start' }}>
                 <div>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontStyle: 'italic', color: 'var(--ink)' }}>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, color: 'var(--ink)' }}>
                     Compartir paquete
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 6 }}>

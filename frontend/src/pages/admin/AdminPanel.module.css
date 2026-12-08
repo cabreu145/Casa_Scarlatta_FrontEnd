@@ -13,7 +13,8 @@
   --success: #4CAF50;
   --warning: #FF9800;
   --info: #2196F3;
-  --font-display: 'Playfair Display', Georgia, serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
   --font-body: 'DM Sans', sans-serif;
   --font-mono: 'DM Mono', monospace;
   --sidebar-w: 240px;
@@ -38,7 +39,8 @@
   --success: #4CAF50;
   --warning: #FF9800;
   --info: #2196F3;
-  --font-display: 'Playfair Display', Georgia, serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
   --font-body: 'DM Sans', sans-serif;
   --font-mono: 'DM Mono', monospace;
   --radius: 16px;
@@ -83,7 +85,7 @@
 }
 
 .logoBrand {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-size: 11px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -92,7 +94,7 @@
 }
 
 .logoStudio {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-style: italic;
   font-size: 22px;
   color: #fff;
@@ -201,8 +203,10 @@
   justify-content: center;
   font-family: var(--font-display);
   font-size: 16px;
-  font-style: italic;
+  font-style: normal;
   flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .adminName { font-size: 13px; font-weight: 500; color: #fff; }
@@ -413,8 +417,9 @@
 .topbarLeft h1 {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .topbarLeft p {
@@ -558,6 +563,7 @@
   margin-bottom: 8px;
   overflow-wrap: anywhere;
   min-width: 0;
+  letter-spacing: -0.01em;
 }
 
 .kpiChange {
@@ -607,8 +613,9 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 18px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .cardSub {
@@ -688,8 +695,10 @@
   justify-content: center;
   font-size: 13px;
   font-family: var(--font-display);
-  font-style: italic;
+  font-style: normal;
   flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .miniName { font-size: 13px; font-weight: 500; }
@@ -868,6 +877,8 @@
   border: 1px solid var(--muted-2);
   font-family: var(--font-display);
   font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .coachInfo { padding: 16px; }
@@ -1011,8 +1022,10 @@
 .cartTitle {
   font-family: var(--font-display);
   font-size: 18px;
-  font-style: italic;
+  font-style: normal;
   margin-bottom: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .cartItems { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -1102,9 +1115,9 @@
   white-space: nowrap;
 }
 
-.paqueteName { font-family: var(--font-display); font-size: 22px; font-style: italic; margin-bottom: 4px; }
+.paqueteName { font-family: var(--font-display); font-size: 22px; font-style: normal; margin-bottom: 4px; font-weight: 600; letter-spacing: -0.01em; }
 .paqueteClases { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
-.paquetePrice { font-family: var(--font-display); font-size: 40px; font-weight: 600; line-height: 1; }
+.paquetePrice { font-family: var(--font-display); font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
 .paquetePrice span { font-size: 16px; font-weight: 400; color: var(--muted); }
 
 .paqueteStats {
@@ -1140,7 +1153,7 @@
 
 .financeLabel { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 8px; }
 .financeCard.highlight .financeLabel { color: rgba(255,255,255,0.7); }
-.financeAmount { font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1; }
+.financeAmount { font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
 .financeChange { font-size: 12px; color: #4CAF50; margin-top: 6px; }
 
 /* ── MONTH SELECTOR ────────────────────────────────────────────────────────── */
@@ -1166,7 +1179,7 @@
 }
 
 .monthBtn:hover { border-color: var(--blush); color: var(--blush); }
-.monthName { font-family: var(--font-display); font-size: 20px; font-style: italic; }
+.monthName { font-family: var(--font-display); font-size: 20px; font-style: normal; font-weight: 600; letter-spacing: -0.01em; }
 
 /* ── USUARIOS ──────────────────────────────────────────────────────────────── */
 .usersFilters {
@@ -1335,7 +1348,7 @@ details[open] > summary .detailsChevron {
   margin-bottom: 24px;
 }
 
-.modalTitle { font-family: var(--font-display); font-size: 24px; font-style: italic; color: #fff; }
+.modalTitle { font-family: var(--font-display); font-size: 24px; font-style: normal; color: #fff; font-weight: 600; letter-spacing: -0.01em; }
 
 .modalActions {
   display: flex;

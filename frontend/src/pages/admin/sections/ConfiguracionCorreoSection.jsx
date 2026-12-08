@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import toast from 'react-hot-toast'
-import PaginationControls from '@/components/ui/PaginationControls'
+import { ChevronLeft, ChevronRight, Eye, EyeOff, RotateCw } from 'lucide-react'
 import {
   useEmailConfigQuery,
   useEmailOutboxQuery,
@@ -8,54 +8,51 @@ import {
   useSendTestEmailMutation,
   useUpdateEmailConfigMutation,
 } from '@/hooks/useApiQueries'
-import styles from '../AdminPanel.module.css'
+import styles from './ConfiguracionCorreo.module.css'
 
 const useApiMode = import.meta.env.VITE_USE_API_AUTH === 'true'
+const PAGE_SIZE = 10
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: 'Todos' },
-  { value: 'pending', label: 'pending' },
-  { value: 'sent', label: 'sent' },
-  { value: 'failed', label: 'failed' },
-  { value: 'skipped', label: 'skipped' },
-]
-
-const PRESETS = {
-  smtp: {
-    label: 'SMTP',
-    smtpHost: '',
-    smtpPort: 465,
-    smtpUseSsl: true,
-    smtpUseTls: false,
-    note: 'SMTP genérico. Usa tu servidor propio o proveedor actual.',
-  },
-  gmail: {
-    label: 'Gmail',
-    smtpHost: 'smtp.gmail.com',
-    smtpPort: 465,
-    smtpUseSsl: true,
-    smtpUseTls: false,
-    note: 'Para Gmail normalmente se requiere contraseña de aplicación.',
-  },
-  outlook: {
-    label: 'Outlook',
-    smtpHost: 'smtp.office365.com',
-    smtpPort: 587,
-    smtpUseSsl: false,
-    smtpUseTls: true,
-    note: 'Outlook normalmente usa STARTTLS en puerto 587.',
-  },
-  server: {
-    label: 'Servidor propio',
+// Botones de acceso rápido: llenan servidor, puerto y seguridad (igual que en Barberclub).
+const PROVEEDORES_CORREO = [
+  {
+    id: 'casa',
+    label: 'Casa Scarlatta',
     smtpHost: 'casascarlatta.mx',
     smtpPort: 465,
-    smtpUseSsl: true,
-    smtpUseTls: false,
+    seguridad: 'ssl',
     smtpUsername: 'contacto@casascarlatta.mx',
     fromAddress: 'contacto@casascarlatta.mx',
     fromName: 'Casa Scarlatta',
-    note: 'Configuración sugerida para Casa Scarlatta.',
   },
+  { id: 'smtp', label: 'SMTP genérico', smtpHost: '', smtpPort: 465, seguridad: 'ssl' },
+  { id: 'gmail', label: 'Gmail', smtpHost: 'smtp.gmail.com', smtpPort: 465, seguridad: 'ssl' },
+  { id: 'outlook', label: 'Outlook', smtpHost: 'smtp.office365.com', smtpPort: 587, seguridad: 'starttls' },
+]
+
+const SEGURIDAD_LABEL = { ssl: 'SSL/TLS', starttls: 'STARTTLS', none: 'Ninguna' }
+
+const ESTADOS = [
+  { id: 'all', label: 'Todos' },
+  { id: 'pending', label: 'Pendientes' },
+  { id: 'sent', label: 'Enviados' },
+  { id: 'failed', label: 'Fallidos' },
+  { id: 'skipped', label: 'Sin enviar' },
+]
+
+const ESTADO_LABEL = { pending: 'Pendiente', sent: 'Enviado', failed: 'Fallido', skipped: 'Sin enviar' }
+
+const TIPO_LABEL = {
+  email_test: 'Prueba',
+  user_welcome: 'Bienvenida',
+  password_reset_request: 'Recuperar contraseña',
+  admin_user_created: 'Cuenta creada',
+  coach_created: 'Alta de coach',
+  package_assigned_by_admin: 'Paquete asignado',
+  credits_adjusted: 'Créditos ajustados',
+  reservation_confirmed: 'Reserva confirmada',
+  reservation_cancelled: 'Reserva cancelada',
+  payment_approved: 'Pago aprobado',
 }
 
 function isValidEmail(value) {
@@ -67,121 +64,186 @@ function isPositivePort(value) {
   return Number.isInteger(port) && port > 0 && port <= 65535
 }
 
-function formatDateTime(value) {
+function fechaHora(value) {
   if (!value) return '—'
   const date = new Date(String(value))
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString('es-MX', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+  return date.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function getStatusLabel(status) {
-  const key = String(status ?? '').trim().toLowerCase()
-  return {
-    pending: 'pending',
-    sent: 'sent',
-    failed: 'failed',
-    skipped: 'skipped',
-  }[key] ?? (status ? String(status) : '—')
+function seguridadDe(data) {
+  if (data.smtpUseSsl) return 'ssl'
+  if (data.smtpUseTls) return 'starttls'
+  return 'none'
 }
 
-function normalizeConfig(data = {}) {
+function formDesdeApi(data = {}) {
   return {
     emailEnabled: Boolean(data.emailEnabled),
-    provider: data.provider ?? 'smtp',
+    provider: data.provider || 'smtp',
     fromName: data.fromName ?? '',
     fromAddress: data.fromAddress ?? '',
     smtpHost: data.smtpHost ?? '',
     smtpPort: data.smtpPort ?? 465,
     smtpUsername: data.smtpUsername ?? '',
-    smtpPassword: '',
-    smtpUseSsl: data.smtpUseSsl ?? true,
-    smtpUseTls: data.smtpUseTls ?? false,
-    smtpPasswordSet: Boolean(data.smtpPasswordSet),
-    imapHost: data.imapHost ?? '',
-    imapPort: data.imapPort ?? 993,
-    imapUsername: data.imapUsername ?? '',
-    imapPassword: '',
-    imapUseSsl: data.imapUseSsl ?? true,
-    imapPasswordSet: Boolean(data.imapPasswordSet),
-    pop3Host: data.pop3Host ?? '',
-    pop3Port: data.pop3Port ?? 995,
-    pop3Username: data.pop3Username ?? '',
-    pop3Password: '',
-    pop3UseSsl: data.pop3UseSsl ?? true,
-    pop3PasswordSet: Boolean(data.pop3PasswordSet),
+    seguridad: seguridadDe({ smtpUseSsl: data.smtpUseSsl ?? true, smtpUseTls: data.smtpUseTls ?? false }),
   }
 }
 
-function applyPresetToForm(current, presetName) {
-  const preset = PRESETS[presetName]
-  if (!preset) return current
-  return {
-    ...current,
-    provider: 'smtp',
-    smtpHost: preset.smtpHost ?? current.smtpHost,
-    smtpPort: preset.smtpPort ?? current.smtpPort,
-    smtpUseSsl: preset.smtpUseSsl ?? current.smtpUseSsl,
-    smtpUseTls: preset.smtpUseTls ?? current.smtpUseTls,
-    smtpUsername: preset.smtpUsername ?? current.smtpUsername,
-    fromAddress: preset.fromAddress ?? current.fromAddress,
-    fromName: preset.fromName ?? current.fromName,
-  }
-}
-
-function getSecurityMode(form) {
-  if (form.smtpUseSsl) return 'ssl'
-  if (form.smtpUseTls) return 'starttls'
-  return 'none'
-}
-
-function applySecurityMode(form, mode) {
-  if (mode === 'ssl') {
-    return { ...form, smtpUseSsl: true, smtpUseTls: false }
-  }
-  if (mode === 'starttls') {
-    return { ...form, smtpUseSsl: false, smtpUseTls: true }
-  }
-  return { ...form, smtpUseSsl: false, smtpUseTls: false }
-}
-
-function buildSavePayload(form) {
+// IMAP y POP3 no se usan: se reenvían tal cual para no borrarlos.
+function construirPayload(form, data = {}, nuevaPassword = '') {
   return {
     emailEnabled: Boolean(form.emailEnabled),
-    provider: form.provider.trim() || 'smtp',
+    provider: form.provider || 'smtp',
     fromName: form.fromName.trim(),
     fromAddress: form.fromAddress.trim(),
     smtpHost: form.smtpHost.trim(),
     smtpPort: Number(form.smtpPort),
     smtpUsername: form.smtpUsername.trim(),
-    smtpPassword: form.smtpPassword.trim(),
-    smtpUseSsl: Boolean(form.smtpUseSsl),
-    smtpUseTls: Boolean(form.smtpUseTls),
-    imapHost: form.imapHost.trim(),
-    imapPort: Number(form.imapPort),
-    imapUsername: form.imapUsername.trim(),
-    imapPassword: form.imapPassword.trim(),
-    imapUseSsl: Boolean(form.imapUseSsl),
-    pop3Host: form.pop3Host.trim(),
-    pop3Port: Number(form.pop3Port),
-    pop3Username: form.pop3Username.trim(),
-    pop3Password: form.pop3Password.trim(),
-    pop3UseSsl: Boolean(form.pop3UseSsl),
+    smtpPassword: nuevaPassword.trim(),
+    smtpUseSsl: form.seguridad === 'ssl',
+    smtpUseTls: form.seguridad === 'starttls',
+    imapHost: data.imapHost ?? '',
+    imapPort: Number(data.imapPort ?? 993),
+    imapUsername: data.imapUsername ?? '',
+    imapPassword: '',
+    imapUseSsl: data.imapUseSsl ?? true,
+    pop3Host: data.pop3Host ?? '',
+    pop3Port: Number(data.pop3Port ?? 995),
+    pop3Username: data.pop3Username ?? '',
+    pop3Password: '',
+    pop3UseSsl: data.pop3UseSsl ?? true,
   }
 }
 
-function getFriendlyTestEmailFailure(message = '') {
+function mensajeFalloSmtp(message = '') {
   const text = String(message)
-  if (/Connection unexpectedly closed: timed out/i.test(text) || /timed out/i.test(text)) {
-    return 'No se pudo conectar al servidor SMTP. Revisa servidor, puerto, seguridad SSL/TLS, usuario, contraseña o firewall.'
+  if (/timed out|timeout/i.test(text)) {
+    return 'No se pudo conectar al servidor de correo. Revisa servidor, puerto, seguridad, usuario y contraseña.'
   }
-  return text || 'No se pudo enviar correo de prueba'
+  if (/auth|535|credentials|password/i.test(text)) {
+    return 'El servidor rechazó el usuario o la contraseña. Revísalos (en Gmail usa una contraseña de aplicación).'
+  }
+  if (/getaddrinfo|name or service|nodename|resolve/i.test(text)) {
+    return 'No se encontró el servidor de correo. Revisa que el «Host SMTP» esté bien escrito.'
+  }
+  return text ? 'No se pudo enviar el correo. Revisa la configuración e intenta de nuevo.' : 'No se pudo enviar el correo de prueba.'
+}
+
+function Bandeja() {
+  const [estado, setEstado] = useState('all')
+  const [pagina, setPagina] = useState(1)
+  const outboxQuery = useEmailOutboxQuery({ page: pagina, pageSize: PAGE_SIZE, status: estado, enabled: true })
+  const retryMutation = useRetryEmailOutboxMutation()
+  const [reintentando, setReintentando] = useState(null)
+
+  const filas = outboxQuery.data?.items ?? []
+  const total = outboxQuery.data?.total ?? 0
+  const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  const reintentar = async (fila) => {
+    setReintentando(fila.id)
+    try {
+      await retryMutation.mutateAsync(fila.id)
+      toast.success('El correo volvió a la cola de envío.')
+    } catch {
+      toast.error('No se pudo reintentar el correo. Intenta de nuevo en un momento.')
+    } finally {
+      setReintentando(null)
+    }
+  }
+
+  return (
+    <div className={styles.separador}>
+      <h3 className={styles.titulo}>Bandeja de salida</h3>
+      <p className={styles.aviso}>
+        Correos del sistema: cuentas, contraseñas, reservas, paquetes y pruebas. «Sin enviar» significa que el envío
+        estaba apagado cuando se generó el correo.
+      </p>
+
+      <div className={styles.presets} role="group" aria-label="Filtrar correos por estado">
+        <button type="button" className={styles.btnFantasma} onClick={() => outboxQuery.refetch?.()} disabled={outboxQuery.isFetching}>
+          <RotateCw size={14} aria-hidden="true" /> {outboxQuery.isFetching ? 'Actualizando…' : 'Actualizar'}
+        </button>
+        {ESTADOS.map((e) => (
+          <button
+            key={e.id}
+            type="button"
+            className={`${styles.presetBtn} ${estado === e.id ? styles.tabActivo : ''}`}
+            aria-pressed={estado === e.id}
+            onClick={() => { setEstado(e.id); setPagina(1) }}
+          >
+            {e.label}
+          </button>
+        ))}
+      </div>
+
+      {outboxQuery.error && (
+        <p role="alert" className={`${styles.aviso} ${styles.avisoError}`}>No se pudo cargar la bandeja de correo. Pulsa «Actualizar» para intentar de nuevo.</p>
+      )}
+
+      {outboxQuery.isLoading && filas.length === 0 ? (
+        <p className={styles.empty}>Cargando…</p>
+      ) : filas.length === 0 ? (
+        <p className={styles.empty}>No hay correos {estado !== 'all' ? `con estado «${ESTADO_LABEL[estado]?.toLowerCase()}»` : 'registrados'}.</p>
+      ) : (
+        <div className={styles.tablaWrap}>
+          <table className={styles.tabla}>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Para</th>
+                <th>Asunto</th>
+                <th>Tipo</th>
+                <th>Estado</th>
+                <th>Intentos</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((f) => (
+                <tr key={f.id ?? `${f.toEmail}-${f.createdAt}`}>
+                  <td className={styles.tdMuted}>{fechaHora(f.sentAt ?? f.createdAt)}</td>
+                  <td>
+                    <span className={styles.para}>{f.toEmail}</span>
+                    {f.toName && <span className={styles.paraNombre}>{f.toName}</span>}
+                  </td>
+                  <td>
+                    {f.subject || '—'}
+                    {f.status === 'failed' && f.errorMessage && <span className={styles.sub}>{mensajeFalloSmtp(f.errorMessage)}</span>}
+                  </td>
+                  <td className={styles.tdMuted}>{TIPO_LABEL[f.templateKey] ?? (f.templateKey || '—')}</td>
+                  <td><span className={`${styles.estado} ${styles[`estado_${f.status}`] ?? ''}`}>{ESTADO_LABEL[f.status] ?? f.status ?? '—'}</span></td>
+                  <td className={styles.tdMuted}>{f.attempts ?? 0}</td>
+                  <td>
+                    {f.status === 'failed' ? (
+                      <button type="button" className={styles.btnFantasma} onClick={() => reintentar(f)} disabled={reintentando === f.id}>
+                        <RotateCw size={14} aria-hidden="true" /> {reintentando === f.id ? 'Reintentando…' : 'Reintentar'}
+                      </button>
+                    ) : (
+                      <span className={styles.tdMuted}>—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {totalPaginas > 1 && (
+        <div className={styles.paginacion}>
+          <button type="button" className={styles.presetBtn} onClick={() => setPagina((p) => Math.max(1, p - 1))} disabled={pagina <= 1}>
+            <ChevronLeft size={16} aria-hidden="true" /> Anterior
+          </button>
+          <span className={styles.paginaTexto}>Página {pagina} de {totalPaginas}</span>
+          <button type="button" className={styles.presetBtn} onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))} disabled={pagina >= totalPaginas}>
+            Siguiente <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default function ConfiguracionCorreoSection() {
@@ -189,380 +251,185 @@ export default function ConfiguracionCorreoSection() {
   const configQuery = useEmailConfigQuery({ enabled })
   const updateMutation = useUpdateEmailConfigMutation()
   const testMutation = useSendTestEmailMutation()
-  const retryMutation = useRetryEmailOutboxMutation()
 
-  const [form, setForm] = useState(() => normalizeConfig())
-  const [testEmail, setTestEmail] = useState('contacto@casascarlatta.mx')
-  const [status, setStatus] = useState('all')
-  const [page, setPage] = useState(1)
-  const outboxPageSize = 10
-  const outboxQuery = useEmailOutboxQuery({ page, pageSize: outboxPageSize, status, enabled })
+  const datos = configQuery.data
+  const [datosVista, setDatosVista] = useState(datos)
+  const [form, setForm] = useState(() => formDesdeApi(datos ?? {}))
+  const [nuevaPassword, setNuevaPassword] = useState('')
+  const [verPassword, setVerPassword] = useState(false)
+  const [destinoPrueba, setDestinoPrueba] = useState(datos?.fromAddress ?? '')
 
-  useEffect(() => {
-    if (!configQuery.data) return
-    setForm((current) => ({
-      ...normalizeConfig(configQuery.data),
-      smtpPassword: current.smtpPassword,
-      imapPassword: current.imapPassword,
-      pop3Password: current.pop3Password,
+  // Cuando llegan (o cambian) los datos del servidor, el formulario se vuelve a llenar.
+  if (datos !== datosVista) {
+    setDatosVista(datos)
+    if (datos) {
+      setForm(formDesdeApi(datos))
+      setDestinoPrueba((prev) => prev || datos.fromAddress || '')
+    }
+  }
+
+  const cambiar = (campo, valor) => setForm((prev) => ({ ...prev, [campo]: valor }))
+
+  const aplicarPreset = (preset) => {
+    setForm((prev) => ({
+      ...prev,
+      provider: 'smtp',
+      smtpHost: preset.smtpHost,
+      smtpPort: preset.smtpPort,
+      seguridad: preset.seguridad,
+      smtpUsername: preset.smtpUsername ?? prev.smtpUsername,
+      fromAddress: preset.fromAddress ?? prev.fromAddress,
+      fromName: preset.fromName ?? prev.fromName,
     }))
-    setTestEmail(configQuery.data.fromAddress || 'contacto@casascarlatta.mx')
-  }, [configQuery.data])
+  }
 
-  const outboxData = outboxQuery.data
-  const items = outboxData?.items ?? []
-  const total = outboxData?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / outboxPageSize))
-  const securityMode = getSecurityMode(form)
-
-  const validationError = useMemo(() => {
-    if (!form.fromAddress || !isValidEmail(form.fromAddress)) return 'Correo remitente inválido.'
-    if (!isPositivePort(form.smtpPort)) return 'Puerto SMTP inválido.'
-    if (form.smtpUseSsl && form.smtpUseTls) return 'SSL y TLS no pueden estar activos al mismo tiempo.'
-    return ''
-  }, [form.fromAddress, form.smtpPort, form.smtpUseSsl, form.smtpUseTls])
-
-  const saveConfig = async () => {
-    const payload = buildSavePayload(form)
-    if (validationError) {
-      toast.error(validationError)
+  const handleGuardar = async () => {
+    if (!isValidEmail(form.fromAddress)) {
+      toast.error('Escribe un correo remitente válido, por ejemplo contacto@casascarlatta.mx.')
+      return
+    }
+    if (!isPositivePort(form.smtpPort)) {
+      toast.error('El puerto debe ser un número entre 1 y 65535 (normalmente 465 o 587).')
       return
     }
     try {
-      await updateMutation.mutateAsync(payload)
-      toast.success('Configuración de correo guardada')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo guardar configuración de correo')
+      await updateMutation.mutateAsync(construirPayload(form, datos ?? {}, nuevaPassword))
+      setNuevaPassword('')
+      toast.success('Configuración de correo guardada.')
+    } catch {
+      toast.error('No se pudo guardar la configuración de correo. Revisa los datos e intenta de nuevo.')
     }
   }
 
-  const sendTest = async () => {
-    if (!isValidEmail(testEmail)) {
-      toast.error('Destino de prueba inválido')
+  const handleProbar = async () => {
+    if (!isValidEmail(destinoPrueba)) {
+      toast.error('Escribe un correo válido para enviar la prueba.')
       return
     }
     try {
-      const response = await testMutation.mutateAsync({ toEmail: testEmail.trim() })
-      const statusValue = String(response?.status ?? response?.result ?? response?.state ?? '').toLowerCase()
-      if (statusValue === 'skipped') {
-        toast('El envío real está desactivado. El correo se registró en el outbox como skipped.')
-      } else if (statusValue === 'failed') {
-        toast.error(getFriendlyTestEmailFailure(response?.error_message ?? response?.message ?? ''))
-      } else if (statusValue === 'pending') {
-        toast('Correo de prueba en cola')
-      } else {
-        toast.success('Correo enviado correctamente.')
-      }
+      const response = await testMutation.mutateAsync({ toEmail: destinoPrueba.trim() })
+      const estado = String(response?.status ?? '').toLowerCase()
+      if (estado === 'failed') toast.error(mensajeFalloSmtp(response?.error_message ?? response?.errorMessage ?? response?.message ?? ''))
+      else if (estado === 'skipped') toast('El envío está apagado: el correo quedó registrado como «Sin enviar».')
+      else if (estado === 'pending') toast('Correo de prueba en cola de envío.')
+      else toast.success(`Correo de prueba enviado a ${destinoPrueba.trim()}.`)
     } catch (error) {
-      const statusValue = String(error?.response?.data?.status ?? error?.code ?? '').toLowerCase()
-      if (statusValue === 'skipped') {
-        toast('El envío real está desactivado. El correo se registró en el outbox como skipped.')
-        return
-      }
-      const backendMessage = error?.response?.data?.error_message ?? error?.response?.data?.message ?? error?.message ?? ''
-      toast.error(getFriendlyTestEmailFailure(backendMessage))
-    }
-  }
-
-  const retryOutbox = async (id) => {
-    try {
-      await retryMutation.mutateAsync(id)
-      toast.success('Reintento enviado')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo reintentar correo')
+      const data = error?.response?.data ?? {}
+      toast.error(mensajeFalloSmtp(data.error_message ?? data.message ?? error?.message ?? ''))
     }
   }
 
   if (!enabled) {
+    return <p className={styles.aviso}>La configuración de correo solo está disponible con el servidor conectado.</p>
+  }
+
+  if (configQuery.isLoading) return <p className={styles.aviso}>Cargando configuración de correo…</p>
+
+  if (configQuery.error && !datos) {
     return (
-      <div className={styles.card}>
-        <div className={styles.cardTitle} style={{ marginBottom: 8 }}>Correo</div>
-        <div style={{ color: 'var(--text-muted)' }}>
-          Configuración de correo disponible solo en modo API.
-        </div>
+      <div>
+        <p role="alert" className={`${styles.aviso} ${styles.avisoError}`}>No se pudo cargar la configuración de correo.</p>
+        <button type="button" className={styles.btnSecundario} onClick={() => configQuery.refetch?.()}>Reintentar</button>
       </div>
     )
   }
 
-  const smtpPasswordLabel = form.smtpPassword ? 'Contraseña actual reemplazada' : 'Contraseña configurada'
+  const tienePassword = Boolean(datos?.smtpPasswordSet)
+  const envioActivo = Boolean(datos?.emailEnabled)
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <div className={styles.card}>
-        <div className={styles.cardHeader}>
-          <div>
-            <div className={styles.cardTitle}>Configuración de correo</div>
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Solo SMTP en esta pantalla. IMAP y POP3 quedan fuera del flujo MVP.
-            </div>
-          </div>
-          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-            {configQuery.isFetching ? 'Sincronizando...' : 'API real'}
-          </span>
-        </div>
+    <div className={styles.wrap}>
+      <p className={styles.aviso}>
+        Envío real por SMTP — el mismo servidor de correo que usa «olvidé mi contraseña». La contraseña nunca se
+        muestra de vuelta; solo se guarda una nueva cuando escribes algo en ese campo.
+      </p>
 
-        {configQuery.error && (
-          <div style={{ color: '#f87171', marginBottom: 12 }}>
-            {configQuery.error.message}
-          </div>
-        )}
-
-        <div className={styles.formGrid}>
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Activar envío de correos</label>
-            <input
-              type="checkbox"
-              checked={form.emailEnabled}
-              onChange={(event) => setForm((current) => ({ ...current, emailEnabled: event.target.checked }))}
-            />
-          </div>
-
-          <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-            <label className={styles.formLabel}>Proveedor de Email</label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {['smtp', 'gmail', 'outlook', 'server'].map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  onClick={() => setForm((current) => applyPresetToForm(current, key))}
-                >
-                  {PRESETS[key].label}
-                </button>
-              ))}
-            </div>
-            <small style={{ color: 'var(--text-muted)' }}>
-              SMTP {securityMode === 'ssl' ? '(SSL directo, puerto 465)' : securityMode === 'starttls' ? '(STARTTLS, puerto 587)' : '(sin seguridad)'}
-            </small>
-            {form.smtpHost === PRESETS.gmail.smtpHost && (
-              <small style={{ color: 'var(--text-muted)' }}>
-                Para Gmail normalmente se requiere contraseña de aplicación.
-              </small>
-            )}
-          </div>
-
-          <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-            <label className={styles.formLabel}>Configuración SMTP</label>
-            <small style={{ color: 'var(--text-muted)' }}>
-              Servidor, puerto, usuario, seguridad y contraseña.
-            </small>
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Servidor</label>
-            <input
-              className={styles.formInput}
-              value={form.smtpHost}
-              onChange={(event) => setForm((current) => ({ ...current, smtpHost: event.target.value }))}
-              placeholder="smtp.gmail.com"
-            />
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Puerto</label>
-            <input
-              className={styles.formInput}
-              type="number"
-              min="1"
-              value={form.smtpPort}
-              onChange={(event) => setForm((current) => ({ ...current, smtpPort: event.target.value }))}
-            />
-          </div>
-
-          <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-            <label className={styles.formLabel}>Usar SSL/TLS</label>
-            <select
-              className={styles.formSelect}
-              value={securityMode}
-              onChange={(event) => setForm((current) => applySecurityMode(current, event.target.value))}
-            >
-              <option value="ssl">SSL/TLS directo, recomendado para puerto 465</option>
-              <option value="starttls">STARTTLS, recomendado para puerto 587</option>
-              <option value="none">Ninguna</option>
-            </select>
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Usuario</label>
-            <input
-              className={styles.formInput}
-              value={form.smtpUsername}
-              onChange={(event) => setForm((current) => ({ ...current, smtpUsername: event.target.value }))}
-              placeholder="contacto@casascarlatta.mx"
-            />
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Contraseña</label>
-            <input
-              className={styles.formInput}
-              type="password"
-              value={form.smtpPassword}
-              onChange={(event) => setForm((current) => ({ ...current, smtpPassword: event.target.value }))}
-              placeholder="••••••••••••••"
-            />
-            {configQuery.data?.smtpPasswordSet && <small style={{ color: 'var(--text-muted)' }}>{smtpPasswordLabel}</small>}
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Correo remitente</label>
-            <input
-              className={styles.formInput}
-              value={form.fromAddress}
-              onChange={(event) => setForm((current) => ({ ...current, fromAddress: event.target.value }))}
-              placeholder="contacto@casascarlatta.mx"
-            />
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel}>Nombre remitente</label>
-            <input
-              className={styles.formInput}
-              value={form.fromName}
-              onChange={(event) => setForm((current) => ({ ...current, fromName: event.target.value }))}
-              placeholder="Casa Scarlatta"
-            />
-          </div>
-        </div>
-
-        {validationError && <div style={{ color: '#f87171', marginTop: 12 }}>{validationError}</div>}
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnPrimary}`}
-            onClick={saveConfig}
-            disabled={updateMutation.isPending}
-          >
-            {updateMutation.isPending ? 'Guardando...' : 'Guardar configuración'}
+      <div className={styles.presets}>
+        {PROVEEDORES_CORREO.map((p) => (
+          <button key={p.id} type="button" className={styles.presetBtn} onClick={() => aplicarPreset(p)}>
+            {p.label}
           </button>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnGhost}`}
-            onClick={() => {
-              setForm(normalizeConfig(configQuery.data ?? {}))
-              toast('Formulario restaurado')
-            }}
-          >
-            Restaurar
-          </button>
-        </div>
+        ))}
       </div>
 
-      <div className={styles.card}>
-        <div className={styles.cardHeader}>
-          <div>
-            <div className={styles.cardTitle}>Correo de prueba</div>
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Usa `POST /api/v1/email/test`.
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnPrimary}`}
-            onClick={sendTest}
-            disabled={testMutation.isPending}
-          >
-            {testMutation.isPending ? 'Enviando...' : 'Enviar correo de prueba'}
-          </button>
+      <div className={styles.formGrid}>
+        <div className={styles.field}>
+          <label htmlFor="correo-host">Host SMTP</label>
+          <input id="correo-host" value={form.smtpHost} placeholder="smtp.gmail.com" onChange={(e) => cambiar('smtpHost', e.target.value)} />
         </div>
-
-        <div className={styles.formGrid}>
-          <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-            <label className={styles.formLabel}>Correo de prueba</label>
-            <input
-              className={styles.formInput}
-              value={testEmail}
-              onChange={(event) => setTestEmail(event.target.value)}
-              placeholder="cabreu145@gmail.com"
-            />
-          </div>
+        <div className={styles.field}>
+          <label htmlFor="correo-puerto">Puerto</label>
+          <input id="correo-puerto" type="number" inputMode="numeric" min="1" value={form.smtpPort} onChange={(e) => cambiar('smtpPort', e.target.value)} />
         </div>
-      </div>
-
-      <div className={styles.card}>
-        <div className={styles.cardHeader}>
-          <div>
-            <div className={styles.cardTitle}>Historial de correos</div>
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Correo real, skipped o fallido.
-            </div>
-          </div>
-          <select
-            className={styles.formSelect}
-            value={status}
-            onChange={(event) => {
-              setPage(1)
-              setStatus(event.target.value)
-            }}
-            style={{ maxWidth: 200 }}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
+        <div className={styles.field}>
+          <label htmlFor="correo-seguridad">Seguridad</label>
+          <select id="correo-seguridad" value={form.seguridad} onChange={(e) => cambiar('seguridad', e.target.value)}>
+            {Object.entries(SEGURIDAD_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </div>
-
-        {outboxQuery.isLoading && <div style={{ color: 'var(--muted)', marginBottom: 12 }}>Cargando outbox...</div>}
-        {outboxQuery.error && <div style={{ color: '#f87171', marginBottom: 12 }}>{outboxQuery.error.message}</div>}
-
-        <div className={styles.tableWrap}>
-          {items.length === 0 ? (
-            <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--muted)' }}>
-              No hay correos para mostrar.
-            </div>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Destino</th>
-                  <th>Asunto</th>
-                  <th>Plantilla</th>
-                  <th>Status</th>
-                  <th>Attempts</th>
-                  <th>Error</th>
-                  <th>Fecha</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id ?? `${item.toEmail}-${item.createdAt}`}>
-                    <td>{item.toName ? `${item.toName} · ${item.toEmail}` : item.toEmail}</td>
-                    <td>{item.subject || '—'}</td>
-                    <td>{item.templateKey || '—'}</td>
-                    <td>{getStatusLabel(item.status)}</td>
-                    <td>{item.attempts}</td>
-                    <td>{item.errorMessage || '—'}</td>
-                    <td>{formatDateTime(item.createdAt)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnGhost}`}
-                        disabled={item.status !== 'failed' || retryMutation.isPending}
-                        onClick={() => retryOutbox(item.id)}
-                      >
-                        Retry
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+        <div className={styles.field}>
+          <label htmlFor="correo-usuario">Usuario</label>
+          <input id="correo-usuario" autoComplete="off" value={form.smtpUsername} placeholder="contacto@casascarlatta.mx" onChange={(e) => cambiar('smtpUsername', e.target.value)} />
         </div>
-
-        {totalPages > 1 && (
-          <PaginationControls
-            page={page}
-            totalPages={totalPages}
-            label="Outbox"
-            compact
-            onPrev={() => setPage((current) => Math.max(1, current - 1))}
-            onNext={() => setPage((current) => Math.min(totalPages, current + 1))}
-          />
-        )}
+        <div className={styles.field}>
+          <label htmlFor="correo-password">{tienePassword ? 'Nueva contraseña (ya hay una guardada)' : 'Contraseña'}</label>
+          <div className={styles.passwordWrap}>
+            <input
+              id="correo-password"
+              type={verPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={nuevaPassword}
+              placeholder={tienePassword ? 'Dejar vacío para no cambiarla' : ''}
+              onChange={(e) => setNuevaPassword(e.target.value)}
+            />
+            <button
+              type="button"
+              className={styles.ojo}
+              onClick={() => setVerPassword((v) => !v)}
+              aria-label={verPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              aria-pressed={verPassword}
+            >
+              {verPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+            </button>
+          </div>
+          {form.smtpHost === 'smtp.gmail.com' && <p className={styles.ayuda}>Para Gmail usa una contraseña de aplicación, no la de tu cuenta.</p>}
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="correo-from-address">Correo remitente</label>
+          <input id="correo-from-address" type="email" value={form.fromAddress} placeholder="contacto@casascarlatta.mx" onChange={(e) => cambiar('fromAddress', e.target.value)} />
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="correo-from-name">Nombre remitente</label>
+          <input id="correo-from-name" value={form.fromName} placeholder="Casa Scarlatta" onChange={(e) => cambiar('fromName', e.target.value)} />
+        </div>
+        <div className={styles.fieldFull}>
+          <label className={styles.checkLabel}>
+            <input type="checkbox" checked={form.emailEnabled} onChange={(e) => cambiar('emailEnabled', e.target.checked)} />
+            Habilitar envío de correos
+          </label>
+        </div>
       </div>
+
+      <div className={styles.botones}>
+        <button type="button" className={styles.btnPrimario} onClick={handleGuardar} disabled={updateMutation.isPending}>
+          {updateMutation.isPending ? 'Guardando…' : 'Guardar'}
+        </button>
+      </div>
+
+      <div className={`${styles.formGrid} ${styles.separador}`}>
+        <div className={styles.field}>
+          <label htmlFor="correo-prueba">Enviar correo de prueba a</label>
+          <input id="correo-prueba" type="email" value={destinoPrueba} placeholder="tucorreo@ejemplo.com" onChange={(e) => setDestinoPrueba(e.target.value)} />
+        </div>
+      </div>
+      <div className={styles.botones}>
+        <button type="button" className={styles.btnSecundario} onClick={handleProbar} disabled={testMutation.isPending || !envioActivo}>
+          {testMutation.isPending ? 'Enviando…' : 'Enviar correo de prueba'}
+        </button>
+      </div>
+      {!envioActivo && <p className={styles.aviso} style={{ marginTop: 10 }}>Habilita el envío y guarda antes de poder probar.</p>}
+
+      <Bandeja />
     </div>
   )
 }
