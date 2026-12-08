@@ -22,9 +22,11 @@ export function buildAdminClientsApiQuery({
     membershipStatus: normalizedFilter === 'sin paquete'
       ? 'none'
       : normalizedFilter === 'por vencer'
-        ? 'expired'
+        ? 'expiring_soon'
         : normalizedFilter === 'con paquete'
           ? 'active'
-          : undefined,
+          : normalizedFilter === 'pago pendiente'
+            ? 'pending_payment'
+            : undefined,
   }
 }

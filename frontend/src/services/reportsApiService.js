@@ -3,7 +3,11 @@ import { httpGet } from '@/lib/http'
 import {
   mapBackendCoachPaymentsReportToFrontend,
   mapBackendCoachesReportToFrontend,
+  mapBackendClientPackagePurchaseHistoryToFrontend,
+  mapBackendClientRetentionReportToFrontend,
   mapBackendFinanceReportToFrontend,
+  mapBackendInventoryMovementHistoryToFrontend,
+  mapBackendInventoryReportToFrontend,
   mapBackendOccupancyByDisciplineReportToFrontend,
   mapBackendPackagesReportToFrontend,
   mapBackendPosReportToFrontend,
@@ -42,6 +46,29 @@ export async function getPackagesReport(params = {}) {
 export async function getPosReport(params = {}) {
   const payload = await httpGet(ENDPOINTS.reportesPos(normalizeRange(params)))
   return mapBackendPosReportToFrontend(payload)
+}
+
+export async function getInventoryReport(params = {}) {
+  const payload = await httpGet(ENDPOINTS.reportesInventario({
+    ...normalizeRange(params),
+    lowStockThreshold: params.lowStockThreshold,
+  }))
+  return mapBackendInventoryReportToFrontend(payload)
+}
+
+export async function getInventoryMovementHistory(productId, params = {}) {
+  const payload = await httpGet(ENDPOINTS.reportesInventarioHistorial(productId, normalizeRange(params)))
+  return mapBackendInventoryMovementHistoryToFrontend(payload)
+}
+
+export async function getClientRetentionReport(params = {}) {
+  const payload = await httpGet(ENDPOINTS.reportesClientesRecurrentes({ riskThresholdDays: params.riskThresholdDays }))
+  return mapBackendClientRetentionReportToFrontend(payload)
+}
+
+export async function getClientPackagePurchaseHistory(userId) {
+  const payload = await httpGet(ENDPOINTS.reportesClientesRecurrentesHistorial(userId))
+  return mapBackendClientPackagePurchaseHistoryToFrontend(payload)
 }
 
 export async function getCoachesReport(params = {}) {

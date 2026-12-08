@@ -1,7 +1,10 @@
-﻿import { useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
+import pos from './PuntoDeVentaSection.module.css'
+import { ArrowLeftRight, Banknote, CreditCard, Minus, Plus, ShoppingBag, Wallet, X } from 'lucide-react'
+import { hoyLocal } from '@/utils/fecha'
 import SaleConfirmationCard from '@/components/ui/SaleConfirmationCard'
 import PosEntityModal from '../components/PosEntityModal'
 import {
@@ -14,18 +17,16 @@ import {
 import {
   useAdminClientsQuery,
   useCreatePosSaleMutation,
-  useCreateProductCategoryMutation,
   useMembershipPackagesQuery,
   usePosProductsQuery,
   usePosSalesQuery,
   useProductCategoriesQuery,
-  useUpdateProductCategoryMutation,
-  useUpdateProductCategoryStatusMutation,
-  useDeleteProductCategoryMutation,
+  useVoidSaleMutation,
 } from '@/hooks/useApiQueries'
 import { useAuthStore } from '@/stores/authStore'
 import { hasAnyPermission, hasPermission } from '@/auth/permissions'
 import { resolvePackagePurchaseErrorMessage } from '@/utils/packagePurchasePolicy'
+import { buscarClientePorEmailApi } from '@/services/paymentsApiService'
 
 function FilterChips({ options, active, onChange }) {
   return (
@@ -103,6 +104,13 @@ function getCategoryName(item) {
   return item?.categoryName ?? item?.category ?? item?.categoria ?? 'General'
 }
 
+const METODOS_PAGO = [
+  { value: 'cash', label: 'Efectivo', Icono: Banknote },
+  { value: 'card', label: 'Tarjeta', Icono: CreditCard },
+  { value: 'transfer', label: 'Transferencia', Icono: ArrowLeftRight },
+  { value: 'other', label: 'Otro', Icono: Wallet },
+]
+
 export default function PuntoDeVentaSection({
   paquetes,
   productos,
@@ -132,40 +140,63 @@ export default function PuntoDeVentaSection({
   handleEliminarProducto,
   useApiMode = false,
   isActive = false,
+  onIrInventario,
 }) {
   const { usuario } = useAuthStore()
   const [buyerSearch, setBuyerSearch] = useState('')
   const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [selectedCustomerObj, setSelectedCustomerObj] = useState(null)
+  const [buyerDropdownOpen, setBuyerDropdownOpen] = useState(false)
+  const [buyerDropdownPos, setBuyerDropdownPos] = useState({ top: 0, left: 0, width: 0, maxH: 260 })
+  const buyerBtnRef = useRef(null)
+  const buyerDropdownRef = useRef(null)
+  useEffect(() => {
+    if (!buyerDropdownOpen) return
+    const handleClickOutside = (e) => {
+      if (buyerDropdownRef.current && !buyerDropdownRef.current.contains(e.target) &&
+          buyerBtnRef.current && !buyerBtnRef.current.contains(e.target)) {
+        setBuyerDropdownOpen(false)
+        setBuyerSearch('')
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [buyerDropdownOpen])
   const [paymentMethod, setPaymentMethod] = useState('cash')
+  const [bogoModal, setBogoModal] = useState(null) // { item } pending cart add
+  const [bogoSearch, setBogoSearch] = useState('')
+  const [bogoBeneficiario, setBogoBeneficiario] = useState(null)
+  const [bogoBeneficiarioError, setBogoBeneficiarioError] = useState('')
+  const [bogoBuscando, setBogoBuscando] = useState(false)
+  const bogoDebounceRef = useRef(null)
   const [notes, setNotes] = useState('')
   const [saleResult, setSaleResult] = useState(null)
   const [whatsappPhone, setWhatsappPhone] = useState('')
   const [whatsappError, setWhatsappError] = useState('')
   const [productSearch, setProductSearch] = useState('')
-  const [productStatus, setProductStatus] = useState('active')
-  const [categorySearch, setCategorySearch] = useState('')
-  const [categoryStatus, setCategoryStatus] = useState('active')
-  const [categoryModal, setCategoryModal] = useState(null)
-  const [categoryForm, setCategoryForm] = useState({ name: '', description: '', isActive: true })
+  const [salesDateFilter, setSalesDateFilter] = useState(() => hoyLocal())
+  const [salesExpanded, setSalesExpanded] = useState(false)
+  const [voidSaleModal, setVoidSaleModal] = useState(null)
+  const [voidSaleReason, setVoidSaleReason] = useState('')
+  const [voidSaleReasonError, setVoidSaleReasonError] = useState('')
   const canViewPos = hasAnyPermission(usuario, ['pos.read', 'pos.sell', 'pos.products.read', 'pos.categories.read', 'pos.products.manage', 'pos.categories.manage'])
   const canSellPos = hasPermission(usuario, 'pos.sell')
   const canReadProducts = hasAnyPermission(usuario, ['pos.products.read', 'pos.sell', 'pos.products.manage'])
   const canReadCategories = hasAnyPermission(usuario, ['pos.categories.read', 'pos.sell', 'pos.categories.manage'])
-  const canManagePosProducts = hasPermission(usuario, 'pos.products.manage')
-  const canManagePosCategories = hasPermission(usuario, 'pos.categories.manage')
+  // El catálogo, las categorías y el stock se administran en la sección Inventario.
+  const canManageInventory = hasAnyPermission(usuario, ['pos.products.manage', 'pos.categories.manage'])
 
   const posProductsQuery = usePosProductsQuery({
     page: 1,
     pageSize: 100,
     search: productSearch,
-    status: productStatus === 'all' ? undefined : productStatus,
+    status: 'active',
     enabled: useApiMode && isActive && canReadProducts,
   })
   const productCategoriesQuery = useProductCategoriesQuery({
     page: 1,
     pageSize: 100,
-    search: categorySearch,
-    status: categoryStatus === 'all' ? undefined : categoryStatus,
+    status: 'active',
     enabled: useApiMode && isActive && canReadCategories,
   })
   const membershipPackagesQuery = useMembershipPackagesQuery({
@@ -180,14 +211,13 @@ export default function PuntoDeVentaSection({
   })
   const posSalesQuery = usePosSalesQuery({
     page: 1,
-    pageSize: 8,
+    pageSize: salesExpanded ? 100 : 8,
+    from: salesDateFilter,
+    to: salesDateFilter,
     enabled: useApiMode && isActive && canViewPos,
   })
   const createSaleMutation = useCreatePosSaleMutation()
-  const createCategoryMutation = useCreateProductCategoryMutation()
-  const updateCategoryMutation = useUpdateProductCategoryMutation()
-  const updateCategoryStatusMutation = useUpdateProductCategoryStatusMutation()
-  const deleteCategoryMutation = useDeleteProductCategoryMutation()
+  const voidSaleMutation = useVoidSaleMutation()
 
   const apiProducts = posProductsQuery.data?.items ?? []
   const apiCategories = productCategoriesQuery.data?.items ?? []
@@ -195,16 +225,56 @@ export default function PuntoDeVentaSection({
   const buyerClients = buyerClientsQuery.data?.items ?? []
   const recentSales = posSalesQuery.data?.items ?? []
 
+  const openVoidSaleModal = (sale) => {
+    setVoidSaleReason('')
+    setVoidSaleReasonError('')
+    setVoidSaleModal(sale)
+  }
+
+  const closeVoidSaleModal = () => {
+    setVoidSaleModal(null)
+    setVoidSaleReason('')
+    setVoidSaleReasonError('')
+  }
+
+  const confirmVoidSale = async () => {
+    const reason = voidSaleReason.trim()
+    if (!voidSaleModal) return
+    if (reason.length < 3) {
+      const message = 'Escribe un motivo de al menos 3 caracteres para anular la venta.'
+      setVoidSaleReasonError(message)
+      toast.error(message)
+      return
+    }
+    try {
+      await voidSaleMutation.mutateAsync({ id: voidSaleModal.id, reason })
+      toast.success('Venta anulada correctamente.')
+      closeVoidSaleModal()
+    } catch (error) {
+      const errorMessages = {
+        SALE_ALREADY_CANCELLED: 'Esta venta ya estaba anulada.',
+        SALE_CASH_CLOSURE_CLOSED: 'No se puede anular: el corte de caja de este turno ya está cerrado.',
+        SALE_CREDITS_ALREADY_USED: 'No se puede anular: ya se usó al menos un crédito de este paquete.',
+        VALIDATION_ERROR: 'El motivo para anular la venta debe tener al menos 3 caracteres.',
+        POS_VOID_REASON_INVALID: 'El motivo para anular la venta debe tener al menos 3 caracteres.',
+      }
+      const status = error?.status ?? error?.response?.status
+      toast.error(errorMessages[error?.code] || (status === 422 ? 'El motivo para anular la venta debe tener al menos 3 caracteres.' : null) || error?.message || 'No se pudo anular la venta.')
+    }
+  }
+
   const selectedCustomer = useMemo(() => {
     if (!useApiMode) return null
+    if (selectedCustomerObj && String(selectedCustomerObj.id) === String(selectedCustomerId)) return selectedCustomerObj
     return buyerClients.find((client) => String(client.id) === String(selectedCustomerId)) ?? null
-  }, [buyerClients, selectedCustomerId, useApiMode])
+  }, [buyerClients, selectedCustomerId, selectedCustomerObj, useApiMode])
 
   const cartTotalComputed = useMemo(
     () => cart.reduce((sum, item) => sum + Number(item.quantity ?? 1) * Number(item.unitPriceMxn ?? item.price ?? 0), 0),
     [cart]
   )
   const subtotalToShow = useApiMode ? cartTotalComputed : cartSubtotal
+  const cartCount = cart.reduce((total, item) => total + Number(item.quantity ?? 1), 0)
   const ivaToShow = useApiMode ? 0 : cartIva
   const totalToShow = useApiMode ? cartTotalComputed : cartTotal
 
@@ -251,6 +321,23 @@ export default function PuntoDeVentaSection({
   }, [apiPackages, apiProducts, canReadProducts, posFilter, productSearch, useApiMode])
 
   function addProductToCart(item) {
+    // Intercept BOGO packages before any other logic
+    if (item.kind === 'package') {
+      const pkgPromoRaw = item.item.activePromotion ?? null
+      const pkgPromo = pkgPromoRaw?.remainingCount === 0 ? null : pkgPromoRaw
+      if (pkgPromo?.type === 'buy_one_get_one') {
+        if (item.kind === 'package' && !selectedCustomerId) {
+          toast.error('Selecciona cliente para vender paquete.')
+          return
+        }
+        setBogoModal({ item, pkgPromo })
+        setBogoSearch('')
+        setBogoBeneficiario(null)
+        setBogoBeneficiarioError('')
+        return
+      }
+    }
+
     if (!useApiMode) {
       addToCart?.(item)
       return
@@ -272,17 +359,23 @@ export default function PuntoDeVentaSection({
       toast.error('Selecciona cliente para vender paquete.')
       return
     }
+    const pkgPromoRaw = item.kind === 'package' ? (item.item.activePromotion ?? null) : null
+    const pkgPromo = pkgPromoRaw?.remainingCount === 0 ? null : pkgPromoRaw
+
     const payload = item.kind === 'package'
       ? {
           type: 'package',
           id: item.item.id,
           name: getPackageDisplayName(item.item),
           quantity: 1,
-          unitPriceMxn: Number(item.item.priceMxn ?? item.item.price_mxn ?? item.item.precio ?? 0),
+          unitPriceMxn: Number(pkgPromo?.finalPriceMxn ?? item.item.priceMxn ?? item.item.price_mxn ?? item.item.precio ?? 0),
           beneficiariesText: '',
           packageId: item.item.id,
           isShareable: Boolean(item.item.isShareable),
           maxBeneficiaries: Number(item.item.maxBeneficiaries ?? 0),
+          promotionId: pkgPromo?.id ?? null,
+          activePromotion: pkgPromo,
+          beneficiaryUserId: null,
         }
       : {
           type: 'product',
@@ -294,6 +387,54 @@ export default function PuntoDeVentaSection({
           category: item.item.category,
         }
     addToCart?.(payload)
+  }
+
+  function handleBogoEmailChange(e) {
+    const val = e.target.value
+    setBogoSearch(val)
+    setBogoBeneficiario(null)
+    setBogoBeneficiarioError('')
+    clearTimeout(bogoDebounceRef.current)
+    if (val.length >= 5 && val.includes('@')) {
+      bogoDebounceRef.current = setTimeout(async () => {
+        setBogoBuscando(true)
+        try {
+          const result = await buscarClientePorEmailApi(val.trim())
+          if (result?.id && String(result.id) !== String(selectedCustomerId)) {
+            setBogoBeneficiario(result)
+          } else if (String(result?.id) === String(selectedCustomerId)) {
+            setBogoBeneficiarioError('El beneficiario no puede ser el mismo comprador.')
+          }
+        } catch (err) {
+          const msg = err?.payload?.detail?.message ?? err?.message ?? 'No se encontró un cliente con ese correo.'
+          setBogoBeneficiarioError(msg)
+        } finally {
+          setBogoBuscando(false)
+        }
+      }, 600)
+    }
+  }
+
+  function confirmBogoAdd() {
+    if (!bogoModal || !bogoBeneficiario) return
+    const { item, pkgPromo } = bogoModal
+    const payload = {
+      type: 'package',
+      id: item.item.id,
+      name: getPackageDisplayName(item.item),
+      quantity: 1,
+      unitPriceMxn: Number(item.item.priceMxn ?? item.item.price_mxn ?? item.item.precio ?? 0),
+      beneficiariesText: '',
+      packageId: item.item.id,
+      isShareable: Boolean(item.item.isShareable),
+      maxBeneficiaries: Number(item.item.maxBeneficiaries ?? 0),
+      promotionId: pkgPromo?.id ?? null,
+      activePromotion: pkgPromo,
+      beneficiaryUserId: bogoBeneficiario.id,
+      beneficiaryName: bogoBeneficiario.name,
+    }
+    addToCart?.(payload)
+    setBogoModal(null)
   }
 
   async function submitSale() {
@@ -338,6 +479,7 @@ export default function PuntoDeVentaSection({
         INSUFFICIENT_STOCK: 'Stock insuficiente.',
         PRODUCT_INACTIVE: 'Producto inactivo.',
         PACKAGE_INACTIVE: 'Paquete inactivo.',
+        CASH_REGISTER_NOT_OPEN: 'No has abierto el corte de caja. Ábrelo para poder registrar ventas.',
         PACKAGE_NOT_SHAREABLE: 'Paquete no compartible.',
         SHARED_CREDITS_NOT_DIVISIBLE: 'Este paquete no se puede dividir exactamente entre los beneficiarios seleccionados.',
         BENEFICIARY_NOT_FOUND: 'No encontramos un cliente con ese correo.',
@@ -369,91 +511,6 @@ export default function PuntoDeVentaSection({
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer')
   }
 
-  function openCategoryModal(category = null) {
-    if (category) {
-      setCategoryModal(category)
-      setCategoryForm({
-        name: category.name ?? category.nombre ?? '',
-        description: category.description ?? '',
-        isActive: category.isActive !== false,
-      })
-      return
-    }
-    setCategoryModal('nuevo')
-    setCategoryForm({ name: '', description: '', isActive: true })
-  }
-
-  function openProductModal() {
-    if (!canManagePosProducts) {
-      toast.error('No tienes permisos para gestionar productos.')
-      return
-    }
-    const firstCategory = apiCategories[0] ?? null
-    setProdModal('nuevo')
-    setProdForm({
-      nombre: '',
-      categoria: firstCategory?.name ?? firstCategory?.nombre ?? '',
-      categoryId: firstCategory?.id ?? '',
-      precio: '',
-      stock: '',
-      emoji: '',
-    })
-  }
-
-  async function saveCategory() {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      const payload = {
-        name: categoryForm.name,
-        description: categoryForm.description,
-        isActive: Boolean(categoryForm.isActive),
-      }
-      if (categoryModal === 'nuevo') {
-        await createCategoryMutation.mutateAsync(payload)
-        toast.success('Categoría creada')
-      } else {
-        await updateCategoryMutation.mutateAsync({ id: categoryModal.id, payload })
-        toast.success('Categoría actualizada')
-      }
-      setCategoryModal(null)
-      setCategoryForm({ name: '', description: '', isActive: true })
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo guardar categoría')
-    }
-  }
-
-  async function toggleCategoryStatus(category) {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      await updateCategoryStatusMutation.mutateAsync({
-        id: category.id,
-        status: !category.isActive,
-      })
-      toast.success(category.isActive ? 'Categoría inactivada' : 'Categoría activada')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo cambiar estado')
-    }
-  }
-
-  async function removeCategory(category) {
-    if (!canManagePosCategories) {
-      toast.error('No tienes permisos para gestionar categorías.')
-      return
-    }
-    try {
-      await deleteCategoryMutation.mutateAsync(category.id)
-      toast.success('Categoría eliminada')
-    } catch (error) {
-      toast.error(error?.message ?? 'No se pudo eliminar categoría')
-    }
-  }
-
   const canUseApiCatalog = useApiMode && isActive
 
   if (useApiMode) {
@@ -463,23 +520,25 @@ export default function PuntoDeVentaSection({
           <div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
               <FilterChips options={categoryOptions} active={posFilter} onChange={setPosFilter} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10 }}>
-                <input
-                  className={styles.searchInput}
-                  placeholder="Buscar producto o paquete..."
-                  value={productSearch}
-                  onChange={(event) => setProductSearch(event.target.value)}
-                />
-                <select
-                  className={styles.formSelect}
-                  value={productStatus}
-                  onChange={(event) => setProductStatus(event.target.value)}
-                >
-                  <option value="active">Activos</option>
-                  <option value="all">Todos</option>
-                </select>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'var(--font-body)' }} />
+              <input
+                className={styles.searchInput}
+                style={{ width: '100%', maxWidth: 'none', minHeight: 44 }}
+                placeholder="Buscar producto o paquete..."
+                value={productSearch}
+                onChange={(event) => setProductSearch(event.target.value)}
+              />
+              {canManageInventory && onIrInventario && (
+                <div style={{ fontSize: 13, color: 'var(--muted)', fontFamily: 'var(--font-body)' }}>
+                  ¿Agregar productos, categorías o registrar mercancía?{' '}
+                  <button
+                    type="button"
+                    onClick={onIrInventario}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--blush)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                  >
+                    Ve a Inventario
+                  </button>
+                </div>
+              )}
             </div>
 
             {posProductsQuery.isLoading && <div style={{ color: 'var(--muted)', marginBottom: 10 }}>Cargando productos...</div>}
@@ -487,161 +546,79 @@ export default function PuntoDeVentaSection({
             {membershipPackagesQuery.isLoading && <div style={{ color: 'var(--muted)', marginBottom: 10 }}>Cargando paquetes activos...</div>}
             {membershipPackagesQuery.error && <div style={{ color: '#f87171', marginBottom: 10 }}>{membershipPackagesQuery.error?.message ?? 'No pudimos cargar paquetes.'}</div>}
 
-            <div className={styles.card} style={{ marginBottom: 20 }}>
-                <div className={styles.cardHeader}>
-                  <div className={styles.cardTitle}>Categorías POS</div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                  {canManagePosProducts && (
-                    <button
-                      className={`${styles.btn} ${styles.btnGhost}`}
-                      type="button"
-                      onClick={openProductModal}
-                      disabled={!apiCategories.length}
-                    >
-                      Nuevo producto
-                    </button>
-                  )}
-                  {canManagePosCategories && (
-                    <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={() => openCategoryModal()}>
-                      Nueva categoría
-                    </button>
-                  )}
-                  </div>
-                </div>
-              {!canReadCategories && !canManagePosCategories && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  No tienes permisos para ver categorías POS.
-                </div>
-              )}
-              {canReadCategories && !apiCategories.length && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  Crea una categoría antes de registrar productos.
-                </div>
-              )}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10, marginBottom: 12 }}>
-                <input
-                  className={styles.searchInput}
-                  placeholder="Buscar categoría..."
-                  value={categorySearch}
-                  onChange={(event) => setCategorySearch(event.target.value)}
-                />
-                <select
-                  className={styles.formSelect}
-                  value={categoryStatus}
-                  onChange={(event) => setCategoryStatus(event.target.value)}
-                >
-                  <option value="active">Activas</option>
-                  <option value="inactive">Inactivas</option>
-                  <option value="all">Todas</option>
-                </select>
-              </div>
-              {productCategoriesQuery.isLoading && <div style={{ color: 'var(--muted)' }}>Cargando categorías...</div>}
-              {productCategoriesQuery.error && <div style={{ color: '#f87171' }}>{productCategoriesQuery.error?.message ?? 'No pudimos cargar categorías.'}</div>}
-              <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-                {canReadCategories && apiCategories.map((category) => (
-                  <div
-                    key={category.id}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr auto',
-                      gap: 12,
-                      alignItems: 'center',
-                      padding: 12,
-                      borderRadius: 12,
-                      border: '1px solid var(--muted-2)',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{category.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>{category.description || 'Sin descripción'}</div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{category.isActive ? 'Activa' : 'Inactiva'}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      {canManagePosCategories && (
-                        <>
-                          <button type="button" className={styles.btn} onClick={() => openCategoryModal(category)}>Editar</button>
-                          <button type="button" className={styles.btn} onClick={() => toggleCategoryStatus(category)}>
-                            {category.isActive ? 'Inactivar' : 'Activar'}
-                          </button>
-                          <button type="button" className={styles.btn} onClick={() => removeCategory(category)}>
-                            Eliminar
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {!canReadCategories && !canManagePosCategories && !productCategoriesQuery.isLoading && (
-                  <div style={{ color: 'var(--muted)' }}>Permiso insuficiente para mostrar categorías.</div>
-                )}
-                {canReadCategories && !apiCategories.length && !productCategoriesQuery.isLoading && (
-                  <div style={{ color: 'var(--muted)' }}>Sin categorías para mostrar.</div>
-                )}
-              </div>
-            </div>
-
-            <div className={styles.productGrid}>
+            <div className={pos.productos}>
               {visibleItems.map(({ kind, item }) => {
                 const isPackage = kind === 'package'
                 const name = isPackage ? getPackageDisplayName(item) : item.name
-                const price = isPackage ? Number(item.priceMxn ?? item.price_mxn ?? item.precio ?? 0) : Number(item.priceMxn ?? item.price_mxn ?? item.precio ?? 0)
+                const pkgPromoRaw = isPackage ? (item.activePromotion ?? null) : null
+                const pkgPromoCard = pkgPromoRaw?.remainingCount === 0 ? null : pkgPromoRaw
+                const pkgPromoIsBogo = pkgPromoCard?.type === 'buy_one_get_one'
+                const basePrice = Number(item.priceMxn ?? item.price_mxn ?? item.precio ?? 0)
+                const promoPrice = pkgPromoCard?.finalPriceMxn != null && !pkgPromoIsBogo ? Number(pkgPromoCard.finalPriceMxn) : null
+                const price = promoPrice ?? basePrice
                 const categoryLabel = getCategoryName(item)
                 const emoji = isPackage ? (item.isFeatured ? '⭐' : '📦') : categoryEmoji(categoryLabel)
                 const isInactive = !isPackage && item.isActive === false
                 const isOutOfStock = !isPackage && Number(item.stock ?? 0) <= 0
                 return (
-                  <div key={`${kind}-${item.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div key={`${kind}-${item.id}`} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                     <button
-                      className={styles.productCard}
+                      className={pos.producto}
                       onClick={() => addProductToCart({ kind, item, isActive: item.isActive, stock: item.stock })}
                       disabled={isInactive || isOutOfStock || (useApiMode && !canSellPos)}
                       type="button"
+                      style={pkgPromoCard ? { position: 'relative', overflow: 'hidden' } : undefined}
                     >
-                      <div className={styles.productEmoji}>{emoji}</div>
-                      <div className={styles.productName}>{name}</div>
-                      <div className={styles.productPrice}>{money(price)}</div>
+                      {pkgPromoCard?.badgeLabel && (
+                        <div style={{
+                          position: 'absolute', top: 0, left: 0, right: 0,
+                          background: pkgPromoCard.type === 'buy_one_get_one' ? '#4E6855' : '#A07830',
+                          color: '#fff', fontSize: 10, fontWeight: 700, letterSpacing: '0.08em',
+                          textAlign: 'center', padding: '3px 0', lineHeight: 1.4,
+                        }}>
+                          🏷 {pkgPromoCard.badgeLabel}
+                        </div>
+                      )}
+                      <div className={pos.productoEmoji} style={pkgPromoCard?.badgeLabel ? { marginTop: 16 } : undefined}>{emoji}</div>
+                      <div className={pos.productoNombre}>{name}</div>
+                      {promoPrice != null ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                          <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>{money(basePrice)}</div>
+                          <div className={pos.productoPrecio} style={{ color: '#4ade80' }}>{money(promoPrice)}</div>
+                        </div>
+                      ) : (
+                        <div className={pos.productoPrecio}>{money(price)}</div>
+                      )}
                       {isPackage ? (
-                        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--muted)' }}>
+                        <div className={pos.productoInfo}>
                           <div>{formatPackageCreditsLabel(item)}</div>
                           <div>{formatPackageValidityLabel(item)}</div>
                           <div>{formatPackageShareabilityLabel(item) || 'No compartible'}</div>
+                          {pkgPromoCard?.type === 'buy_one_get_one' && pkgPromoCard?.bonusPackageName && (
+                            <div style={{ color: '#86efac', marginTop: 2 }}>+1 {pkgPromoCard.bonusPackageName}</div>
+                          )}
+                          {pkgPromoCard?.remainingCount != null && pkgPromoCard.remainingCount > 0 && (
+                            <div style={{
+                              color: pkgPromoCard.remainingCount <= 5 ? '#f87171' : pkgPromoCard.remainingCount <= 10 ? '#fb923c' : '#86efac',
+                              marginTop: 2, fontWeight: pkgPromoCard.remainingCount <= 10 ? 700 : 'normal',
+                            }}>
+                              {pkgPromoCard.remainingCount <= 5 ? '🔴' : pkgPromoCard.remainingCount <= 10 ? '⚠️' : '🎟️'} {pkgPromoCard.remainingCount <= 10 ? `¡Solo quedan ${pkgPromoCard.remainingCount}!` : `${pkgPromoCard.remainingCount} disponibles`}
+                            </div>
+                          )}
+                          {pkgPromoCard?.remainingCount === 0 && (
+                            <div style={{ color: '#f87171', marginTop: 2, fontWeight: 700 }}>🔴 Agotada</div>
+                          )}
                         </div>
                       ) : (
-                        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--muted)' }}>
-                          <div>Categoría: {categoryLabel}</div>
-                          <div>Stock: {item.stock}</div>
-                          <div>{item.description || 'Sin descripción'}</div>
+                        <div className={pos.productoInfo}>
+                          <div>{categoryLabel}</div>
+                          <div style={{ color: isOutOfStock ? '#fca5a5' : Number(item.stock ?? 0) <= 5 ? '#fbbf24' : '#86efac', fontWeight: 600 }}>
+                            {isOutOfStock ? 'Agotado' : `Quedan ${item.stock}`}
+                          </div>
+                          {item.description && <div>{item.description}</div>}
                         </div>
                       )}
                       </button>
-                    {!isPackage && canManagePosProducts && (
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: 'var(--text-muted)' }}
-                          onClick={() => {
-                            setProdForm({
-                              nombre: item.name,
-                              categoria: item.category ?? item.categoryName ?? '',
-                              categoryId: item.categoryId ?? item.category_id ?? '',
-                              precio: String(item.priceMxn ?? item.price_mxn ?? item.precio ?? 0),
-                              stock: String(item.stock ?? 0),
-                              emoji: '',
-                            })
-                            setProdModal({ producto: item })
-                          }}
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          type="button"
-                          style={{ flex: 1, fontSize: 11, padding: '3px 0', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, cursor: 'pointer', color: '#ef4444' }}
-                          onClick={() => setConfirmarEliminarProd(item)}
-                        >
-                          🗑
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )
               })}
@@ -652,42 +629,108 @@ export default function PuntoDeVentaSection({
               )}
             </div>
 
-            {canUseApiCatalog && posSalesQuery.data?.items?.length > 0 && (
+            {canUseApiCatalog && (
               <div className={styles.card} style={{ marginTop: 20 }}>
                 <div className={styles.cardHeader}>
                   <div className={styles.cardTitle}>Ventas recientes</div>
-                  <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-body)' }}></span>
+                  <input
+                    type="date"
+                    className={styles.searchInput}
+                    style={{ width: 'auto' }}
+                    value={salesDateFilter}
+                    onChange={(event) => { setSalesDateFilter(event.target.value || hoyLocal()); setSalesExpanded(false) }}
+                  />
+                  {salesDateFilter !== hoyLocal() && (
+                    <button
+                      type="button"
+                      onClick={() => { setSalesDateFilter(hoyLocal()); setSalesExpanded(false) }}
+                      style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: 12 }}
+                    >
+                      Hoy
+                    </button>
+                  )}
                 </div>
-                <div className={styles.tableWrap}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Folio</th>
-                        <th>Cliente</th>
-                        <th>Fecha</th>
-                        <th>Método</th>
-                        <th>Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recentSales.map((sale) => (
-                        <tr key={sale.id}>
-                          <td>{sale.folio}</td>
-                          <td>{sale.customerName || sale.customerEmail || 'Venta mostrador'}</td>
-                          <td>{formatDateTime(sale.createdAt)}</td>
-                          <td>{translatePaymentMethod(sale.paymentMethod)}</td>
-                          <td>{money(sale.totalMxn)}</td>
+                {recentSales.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--muted)' }}>
+                    {salesDateFilter === hoyLocal() ? 'No hay ventas hoy.' : 'No hay ventas en esta fecha.'}
+                  </div>
+                ) : (
+                  <div className={styles.tableWrap}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Folio</th>
+                          <th>Cliente</th>
+                          <th>Fecha</th>
+                          <th>Método</th>
+                          <th>Total</th>
+                          <th></th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {recentSales.map((sale) => {
+                          const isCancelled = sale.status === 'cancelled'
+                          return (
+                            <tr key={sale.id} style={isCancelled ? { opacity: 0.6 } : undefined}>
+                              <td style={isCancelled ? { textDecoration: 'line-through' } : undefined}>{sale.folio}</td>
+                              <td style={isCancelled ? { textDecoration: 'line-through' } : undefined}>
+                                {sale.customerName || sale.customerEmail || 'Venta mostrador'}
+                              </td>
+                              <td>{formatDateTime(sale.createdAt)}</td>
+                              <td>{translatePaymentMethod(sale.paymentMethod)}</td>
+                              <td style={isCancelled ? { textDecoration: 'line-through' } : undefined}>{money(sale.totalMxn)}</td>
+                              <td>
+                                {isCancelled ? (
+                                  <span
+                                    title={sale.cancelReason || undefined}
+                                    style={{ color: '#ef4444', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}
+                                  >
+                                    Anulada
+                                  </span>
+                                ) : canSellPos ? (
+                                  <button
+                                    type="button"
+                                    title="Anular venta"
+                                    onClick={() => openVoidSaleModal(sale)}
+                                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '0 4px' }}
+                                  >
+                                    ✕
+                                  </button>
+                                ) : null}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {(posSalesQuery.data?.total ?? 0) > 8 && (
+                  <div style={{ textAlign: 'center', marginTop: 12 }}>
+                    <button
+                      type="button"
+                      onClick={() => setSalesExpanded((current) => !current)}
+                      disabled={posSalesQuery.isFetching}
+                      style={{ background: 'none', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: 8, padding: '8px 16px', cursor: posSalesQuery.isFetching ? 'default' : 'pointer', fontSize: 12 }}
+                    >
+                      {posSalesQuery.isFetching ? 'Cargando…' : salesExpanded ? 'Ver menos' : 'Ver más'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          <div className={styles.cartSection}>
-            <div className={styles.cartTitle}>🛒 Orden actual</div>
+          <div className={pos.orden}>
+            <div className={pos.ordenCabeza}>
+              <div className={pos.ordenIcono} aria-hidden="true"><ShoppingBag size={20} /></div>
+              <div>
+                <h3 className={pos.ordenTitulo}>Orden actual</h3>
+                <div className={pos.ordenSub}>
+                  {cartCount === 0 ? 'Aún no hay artículos' : `${cartCount} ${cartCount === 1 ? 'artículo' : 'artículos'}`}
+                </div>
+              </div>
+            </div>
 
             {pendingAsignacion && (
               <div style={{ margin: '0 0 10px', padding: '10px 12px', background: 'rgba(234,179,8,0.1)', borderRadius: 8, border: '1px solid rgba(234,179,8,0.3)' }}>
@@ -704,87 +747,150 @@ export default function PuntoDeVentaSection({
             )}
 
             <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 8 }}>
-                Cliente para paquetes
-              </div>
-              <input
-                className={styles.searchInput}
-                placeholder="Buscar cliente..."
-                value={buyerSearch}
-                onChange={(event) => setBuyerSearch(event.target.value)}
-                style={{ maxWidth: '100%', marginBottom: 8 }}
-              />
-              <select
-                className={styles.formSelect}
-                value={selectedCustomerId}
-                onChange={(event) => setSelectedCustomerId(event.target.value)}
-                style={{ width: '100%' }}
-              >
-                <option value="">Selecciona cliente</option>
-                {selectedCustomerId && !selectedCustomer && (
-                  <option value={selectedCustomerId}>Cliente seleccionado</option>
+              <div className={pos.etiqueta}>Cliente para paquetes</div>
+              <div style={{ position: 'relative' }}>
+                <button
+                  ref={buyerBtnRef}
+                  type="button"
+                  className={styles.formSelect}
+                  style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', fontSize: 13 }}
+                  onClick={() => {
+                    if (buyerBtnRef.current) {
+                      const r = buyerBtnRef.current.getBoundingClientRect()
+                      const DROPDOWN_H = 260
+                      const spaceBelow = window.innerHeight - r.bottom - 8
+                      const spaceAbove = r.top - 8
+                      if (spaceBelow >= DROPDOWN_H || spaceBelow >= spaceAbove) {
+                        setBuyerDropdownPos({ top: r.bottom + 4, left: r.left, width: r.width, maxH: Math.min(DROPDOWN_H, spaceBelow) })
+                      } else {
+                        setBuyerDropdownPos({ top: r.top - Math.min(DROPDOWN_H, spaceAbove) - 4, left: r.left, width: r.width, maxH: Math.min(DROPDOWN_H, spaceAbove) })
+                      }
+                    }
+                    setBuyerDropdownOpen(o => !o)
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedCustomer ? (selectedCustomer.name ?? selectedCustomer.nombre ?? selectedCustomer.email) : 'Selecciona cliente'}
+                  </span>
+                  <span style={{ opacity: 0.6, flexShrink: 0 }}>▾</span>
+                </button>
+                {buyerDropdownOpen && createPortal(
+                  <div
+                    ref={buyerDropdownRef}
+                    style={{
+                      position: 'fixed',
+                      top: buyerDropdownPos.top,
+                      left: buyerDropdownPos.left,
+                      width: buyerDropdownPos.width,
+                      maxHeight: buyerDropdownPos.maxH,
+                      zIndex: 9999,
+                      background: '#2a171e',
+                      border: '1px solid rgba(255,255,255,0.18)',
+                      borderRadius: 8,
+                      boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div style={{ padding: '6px 8px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                      <input
+                        type="text"
+                        style={{ width: '100%', fontSize: 12, padding: '5px 8px', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, color: '#fff', outline: 'none' }}
+                        placeholder="Buscar cliente..."
+                        autoFocus
+                        value={buyerSearch}
+                        onChange={e => setBuyerSearch(e.target.value)}
+                        onClick={e => e.stopPropagation()}
+                      />
+                    </div>
+                    <div
+                      style={{ padding: '8px 12px', fontSize: 13, color: 'rgba(255,255,255,0.5)', cursor: 'pointer' }}
+                      onClick={() => { setSelectedCustomerId(''); setSelectedCustomerObj(null); setBuyerDropdownOpen(false); setBuyerSearch('') }}
+                    >
+                      Selecciona cliente
+                    </div>
+                    {buyerClients.map(client => (
+                      <div
+                        key={client.id}
+                        style={{
+                          padding: '8px 12px',
+                          fontSize: 13,
+                          color: '#fff',
+                          cursor: 'pointer',
+                          background: String(selectedCustomerId) === String(client.id) ? 'rgba(255,255,255,0.1)' : 'transparent',
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                        onMouseLeave={e => e.currentTarget.style.background = String(selectedCustomerId) === String(client.id) ? 'rgba(255,255,255,0.1)' : 'transparent'}
+                        onClick={() => { setSelectedCustomerId(String(client.id)); setSelectedCustomerObj(client); setBuyerDropdownOpen(false); setBuyerSearch('') }}
+                      >
+                        {client.name ?? client.nombre ?? client.email}
+                      </div>
+                    ))}
+                  </div>,
+                  document.body
                 )}
-                {buyerClients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.name ?? client.nombre ?? client.email}
-                  </option>
-                ))}
-              </select>
+              </div>
               {selectedCustomer && (
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
-                  Cliente: <strong style={{ color: 'rgba(255,255,255,0.85)' }}>{selectedCustomer.name ?? selectedCustomer.nombre}</strong>
+                <div className={pos.cliente}>
+                  <span className={pos.clienteAvatar} aria-hidden="true">
+                    {String(selectedCustomer.name ?? selectedCustomer.nombre ?? selectedCustomer.email ?? '?').trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span className={pos.clienteTexto}>
+                    <span className={pos.clienteNombre}>{selectedCustomer.name ?? selectedCustomer.nombre ?? selectedCustomer.email}</span>
+                    <span className={pos.clienteNota}>Cliente seleccionado</span>
+                  </span>
                 </div>
               )}
             </div>
 
-            <div className={styles.cartItems}>
+            <div className={pos.lineas}>
               {cart.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: 20, color: 'var(--muted)', fontSize: 13 }}>
-                  Selecciona productos o paquetes para agregar
+                <div className={pos.vacio}>
+                  <ShoppingBag size={22} aria-hidden="true" />
+                  Toca un producto o paquete para agregarlo
                 </div>
               ) : (
                 cart.map((item, idx) => {
                   const isPackage = String(item.type ?? '').toLowerCase() === 'package'
+                  const cantidad = Number(item.quantity ?? 1)
+                  const unitario = Number(item.unitPriceMxn ?? item.price ?? 0)
                   return (
-                    <div key={getCartLineKey(item) + `-${idx}`} style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid var(--muted-2)', borderRadius: 8 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.9)' }}>
-                            {isPackage ? '📦' : item.emoji ?? '🛍️'} {item.name}
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                            {money(Number(item.unitPriceMxn ?? item.price ?? 0))} c/u
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className={styles.cartRemoveBtn}
-                          onClick={() => removeFromCart?.(idx)}
-                        >
-                          ×
-                        </button>
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div key={getCartLineKey(item) + `-${idx}`} className={pos.linea}>
+                      <span className={pos.lineaEmoji} aria-hidden="true">{isPackage ? '📦' : item.emoji ?? '🛍️'}</span>
+                      <div className={pos.lineaNombre}>{item.name}</div>
+                      <button
+                        type="button"
+                        className={pos.lineaQuitar}
+                        onClick={() => removeFromCart?.(idx)}
+                        aria-label="Quitar de la orden"
+                        title="Quitar de la orden"
+                      >
+                        <X size={16} />
+                      </button>
+                      <div className={pos.lineaAbajo}>
+                        <div className={pos.stepper}>
                           <button
                             type="button"
-                            className={styles.btn}
-                            onClick={() => updateCartItemQuantity?.(idx, Math.max(1, Number(item.quantity ?? 1) - 1))}
-                            disabled={(item.quantity ?? 1) <= 1}
+                            className={pos.stepperBtn}
+                            onClick={() => updateCartItemQuantity?.(idx, Math.max(1, cantidad - 1))}
+                            disabled={cantidad <= 1}
+                            aria-label="Quitar uno"
                           >
-                            −
+                            <Minus size={14} />
                           </button>
-                          <strong>{item.quantity ?? 1}</strong>
+                          <span className={pos.stepperValor}>{cantidad}</span>
                           <button
                             type="button"
-                            className={styles.btn}
-                            onClick={() => updateCartItemQuantity?.(idx, Number(item.quantity ?? 1) + 1)}
+                            className={pos.stepperBtn}
+                            onClick={() => updateCartItemQuantity?.(idx, cantidad + 1)}
+                            aria-label="Agregar uno"
                           >
-                            +
+                            <Plus size={14} />
                           </button>
                         </div>
-                        <strong className={styles.cartItemPrice}>{money((Number(item.quantity ?? 1)) * Number(item.unitPriceMxn ?? item.price ?? 0))}</strong>
+                        <div style={{ textAlign: 'right' }}>
+                          <div className={pos.lineaTotal}>{money(cantidad * unitario)}</div>
+                          <div className={pos.lineaUnitario}>{money(unitario)} c/u</div>
+                        </div>
                       </div>
 
                       {/* {isPackage && (
@@ -813,22 +919,33 @@ export default function PuntoDeVentaSection({
               )}
             </div>
 
-            <div className={styles.cartTotal}>
-              <div className={styles.cartTotalRow}><span>Subtotal</span><span>{money(subtotalToShow)}</span></div>
-              <div className={styles.cartTotalMain}><span>Total a cobrar</span><span>{money(totalToShow)}</span></div>
+            <div className={pos.totales}>
+              <div className={pos.totalFila}><span>Subtotal</span><span>{money(subtotalToShow)}</span></div>
+              <div className={pos.totalPrincipal}><span>Total a cobrar</span><span className={pos.totalMonto}>{money(totalToShow)}</span></div>
             </div>
 
             {useApiMode && (
               <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
-                <select className={styles.formSelect} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                  <option value="cash">Efectivo</option>
-                  <option value="card">Tarjeta</option>
-                  <option value="transfer">Transferencia</option>
-                  <option value="other">Otro</option>
-                </select>
+                <div>
+                  <div className={pos.etiqueta} id="pos-metodo-pago">Método de pago</div>
+                  <div className={pos.metodos} role="group" aria-labelledby="pos-metodo-pago">
+                    {METODOS_PAGO.map(({ value, label, Icono }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={`${pos.metodo} ${paymentMethod === value ? pos.metodoActivo : ''}`}
+                        aria-pressed={paymentMethod === value}
+                        onClick={() => setPaymentMethod(value)}
+                      >
+                        <Icono size={15} aria-hidden="true" /> {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <textarea
-                  className={styles.formInput}
-                  rows={3}
+                  className={`${styles.formInput} ${pos.notas}`}
+                  rows={2}
+                  aria-label="Notas de venta"
                   placeholder="Notas de venta"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
@@ -837,14 +954,13 @@ export default function PuntoDeVentaSection({
             )}
 
             <button
-              className={`${styles.btn} ${styles.btnPrimary}`}
-              style={{ width: '100%', justifyContent: 'center', padding: 12 }}
+              className={`${styles.btn} ${styles.btnPrimary} ${pos.cobrar}`}
               onClick={useApiMode ? submitSale : handleCobrar}
               disabled={(useApiMode && createSaleMutation.isPending) || (useApiMode && !canSellPos)}
               type="button"
               title={useApiMode && !canSellPos ? 'No tienes permisos para vender en POS' : undefined}
             >
-              {useApiMode && createSaleMutation.isPending ? 'Procesando...' : '💳 Cobrar'}
+              {useApiMode && createSaleMutation.isPending ? 'Procesando...' : <><CreditCard size={17} aria-hidden="true" /> Cobrar{cart.length > 0 ? ` ${money(totalToShow)}` : ''}</>}
             </button>
             <button
               className={`${styles.btn} ${styles.btnGhost}`}
@@ -911,65 +1027,96 @@ export default function PuntoDeVentaSection({
           </div>,
           document.body
         )}
-        {categoryModal && createPortal(
-          <div
-            className={`${styles.modalOverlay} ${styles.open}`}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) setCategoryModal(null)
-            }}
-          >
-            <PosEntityModal
-              title={categoryModal === 'nuevo' ? 'Nueva categoría' : 'Editar categoría'}
-              ariaLabel={categoryModal === 'nuevo' ? 'Nueva categoría' : 'Editar categoría'}
-              onClose={() => setCategoryModal(null)}
-              footer={(
-                <>
-                  <button className={`${styles.btn} ${styles.btnGhost}`} type="button" onClick={() => setCategoryModal(null)}>Cancelar</button>
-                  <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={saveCategory}>Guardar</button>
-                </>
-              )}
-            >
-              <div className={styles.formGrid}>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Nombre</label>
-                  <input
-                    className={styles.formInput}
-                    placeholder="Ej: Accesorios"
-                    value={categoryForm.name}
-                    onChange={(event) => setCategoryForm((current) => ({ ...current, name: event.target.value }))}
-                  />
-                </div>
-                <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Estado</label>
-                  <select
-                    className={styles.formSelect}
-                    value={categoryForm.isActive ? 'active' : 'inactive'}
-                    onChange={(event) =>
-                      setCategoryForm((current) => ({
-                        ...current,
-                        isActive: event.target.value === 'active',
-                      }))
-                    }
-                  >
-                    <option value="active">Activa</option>
-                    <option value="inactive">Inactiva</option>
-                  </select>
-                </div>
-                <div className={`${styles.formGroup} ${styles.formGroupFull}`}>
-                  <label className={styles.formLabel}>Descripción</label>
-                  <textarea
-                    className={styles.formInput}
-                    rows={3}
-                    placeholder="Opcional: texto descriptivo para identificar la categoría"
-                    value={categoryForm.description}
-                    onChange={(event) => setCategoryForm((current) => ({ ...current, description: event.target.value }))}
-                  />
-                </div>
+      {/* Modal beneficiario 2×1 */}
+      {bogoModal && createPortal(
+        <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ background: '#1E1218', borderRadius: 18, padding: 28, width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.5)', color: '#F5EDE8' }}>
+            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 6 }}>🎁 Paquete 2×1</div>
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 18 }}>
+              Este paquete incluye un regalo para otro cliente. Ingresa el correo del beneficiario (quien recibirá el paquete extra).
+            </div>
+            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Correo del beneficiario</label>
+            <input
+              type="email"
+              autoFocus
+              placeholder="correo@ejemplo.com"
+              value={bogoSearch}
+              onChange={handleBogoEmailChange}
+              style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.15)', background: 'var(--surface-alt, rgba(255,255,255,0.07))', color: 'inherit', fontSize: 13, outline: 'none', boxSizing: 'border-box' }}
+            />
+            {bogoBuscando && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>Buscando...</div>}
+            {bogoBeneficiario && (
+              <div style={{ marginTop: 10, padding: '10px 14px', borderRadius: 10, background: 'rgba(78,104,85,0.15)', border: '1px solid rgba(78,104,85,0.4)', fontSize: 13 }}>
+                ✅ <strong>{bogoBeneficiario.name}</strong> — {bogoBeneficiario.email}
               </div>
-            </PosEntityModal>
-          </div>,
-          document.body
-        )}      </>
+            )}
+            {bogoBeneficiarioError && <div style={{ marginTop: 6, fontSize: 12, color: '#f87171' }}>⚠️ {bogoBeneficiarioError}</div>}
+            <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+              <button onClick={() => setBogoModal(null)}
+                style={{ flex: 1, padding: '10px 0', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'transparent', color: 'inherit', fontSize: 13, cursor: 'pointer' }}>
+                Cancelar
+              </button>
+              <button onClick={confirmBogoAdd} disabled={!bogoBeneficiario}
+                style={{ flex: 2, padding: '10px 0', borderRadius: 10, border: 'none', background: bogoBeneficiario ? 'linear-gradient(90deg,#2D4A33,#4E6855,#6B8F72)' : 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 13, fontWeight: 700, cursor: bogoBeneficiario ? 'pointer' : 'not-allowed' }}>
+                Agregar al carrito
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {voidSaleModal && createPortal(
+        <div className={`${styles.root} ${styles.modalOverlay} ${styles.open}`}>
+          <PosEntityModal
+            title="Anular venta"
+            ariaLabel="Anular venta"
+            onClose={closeVoidSaleModal}
+            footer={(
+              <>
+                <button type="button" className={`${styles.btn} ${styles.btnGhost}`} onClick={closeVoidSaleModal}>
+                  No
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  onClick={confirmVoidSale}
+                  disabled={voidSaleReason.trim().length < 3 || voidSaleMutation.isPending}
+                >
+                  {voidSaleMutation.isPending ? 'Anulando...' : 'Sí, anular venta'}
+                </button>
+              </>
+            )}
+          >
+            <div style={{ display: 'grid', gap: 12 }}>
+              <div style={{ color: 'var(--muted)' }}>
+                ¿Seguro que deseas anular la venta <strong>{voidSaleModal?.folio}</strong> por {money(voidSaleModal?.totalMxn)}?
+                Esto revierte el stock y los créditos que haya generado, y ya no contará en finanzas ni reportes.
+              </div>
+              <div className={styles.formGroupFull}>
+                <label className={styles.formLabel} htmlFor="void-sale-reason">Motivo (mínimo 3 caracteres)</label>
+                <textarea
+                  id="void-sale-reason"
+                  className={styles.formInput}
+                  rows={3}
+                  value={voidSaleReason}
+                  onChange={(event) => {
+                    setVoidSaleReason(event.target.value)
+                    if (voidSaleReasonError) setVoidSaleReasonError('')
+                  }}
+                  placeholder="Ejemplo: Venta capturada por error"
+                  autoFocus
+                  aria-invalid={Boolean(voidSaleReasonError)}
+                  aria-describedby={voidSaleReasonError ? 'void-sale-reason-error' : undefined}
+                />
+                {voidSaleReasonError && <small id="void-sale-reason-error" style={{ color: '#dc2626' }}>{voidSaleReasonError}</small>}
+              </div>
+            </div>
+          </PosEntityModal>
+        </div>,
+        document.body
+      )}
+      </>
     )
   }
 
@@ -1101,6 +1248,7 @@ export default function PuntoDeVentaSection({
           </button>
         </div>
       </div>
+
     </>
   )
 }

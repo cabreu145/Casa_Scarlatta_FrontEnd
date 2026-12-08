@@ -121,7 +121,7 @@
 .paqueteInfo { flex: 1; }
 
 .paqueteNombre {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-size: 22px;
   font-style: italic;
   font-weight: 400;
@@ -154,7 +154,7 @@
 }
 
 .precioNum {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-size: 32px;
   font-weight: 600;
   color: #7B1E2B;
@@ -283,7 +283,7 @@
 .altMetodoIcon { font-size: 32px; margin-bottom: 10px; }
 
 .altMetodoTitle {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-size: 18px;
   font-style: italic;
   color: #2A1A1F;
@@ -398,7 +398,7 @@
 }
 
 .procesandoTitle {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-size: 22px;
   font-style: italic;
   color: #2A1A1F;
@@ -441,7 +441,7 @@
 }
 
 .exitoTitle {
-  font-family: 'Cormorant Garamond', serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-size: 28px;
   font-style: italic;
   font-weight: 400;

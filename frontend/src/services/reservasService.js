@@ -17,9 +17,11 @@ import {
   cancelarReservaApi,
   completarReservaApi,
   crearReservaApi,
+  crearReservaCortesiaApi,
   getMisReservasApi,
   marcarNoAsistioApi,
 } from '@/services/reservasApiService'
+import { getMembershipEligibilityErrorMessage } from '@/utils/reservationEligibility'
 
 const useApiReservations = import.meta.env.VITE_USE_API_RESERVATIONS === 'true'
 const useApiWaitlist = import.meta.env.VITE_USE_API_WAITLIST === 'true'
@@ -39,6 +41,31 @@ async function syncReservasFromApi() {
   const reservas = await getMisReservasApi()
   useReservasStore.getState().setReservas(reservas)
   return reservas
+}
+
+export async function reservarCortesia(userId, occurrenceId) {
+  if (!useApiReservations) {
+    return { ok: false, error: 'La cortesía solo está disponible en modo API.' }
+  }
+  try {
+    await crearReservaCortesiaApi({ occurrenceId, userId })
+    await syncReservasFromApi()
+    try {
+      await useClasesStore.getState().loadClasesFromApi?.({ force: true })
+    } catch {
+      // noop
+    }
+    return { ok: true }
+  } catch (err) {
+    if (import.meta.env.DEV && err?.details) {
+      console.error('[reservarCortesia][api] error details', err.details)
+    }
+    return {
+      ok: false,
+      code: err?.code ?? null,
+      error: getMembershipEligibilityErrorMessage(err) ?? err.message ?? 'No se pudo reservar la cortesía',
+    }
+  }
 }
 
 export async function reservarClase(userId, claseId, asiento = null, occurrenceId = null) {
@@ -64,7 +91,11 @@ export async function reservarClase(userId, claseId, asiento = null, occurrenceI
       if (import.meta.env.DEV && err?.details) {
         console.error('[reservarClase][api] error details', err.details)
       }
-      return { ok: false, error: err.message || 'No se pudo crear la reserva' }
+      return {
+        ok: false,
+        code: err?.code ?? null,
+        error: getMembershipEligibilityErrorMessage(err) ?? err.message ?? 'No se pudo crear la reserva',
+      }
     }
   }
 
@@ -155,11 +186,11 @@ export async function reservarClase(userId, claseId, asiento = null, occurrenceI
   return { ok: true }
 }
 
-export async function cancelarReserva(reservaId, userId) {
+export async function cancelarReserva(reservaId, userId, options = {}) {
   if (useApiReservations) {
     try {
       const reservaActual = useReservasStore.getState().reservas.find((r) => r.id === reservaId)
-      await cancelarReservaApi(reservaId)
+      const reservation = await cancelarReservaApi(reservaId, options)
       await syncReservasFromApi()
       try {
         await useClasesStore.getState().loadClasesFromApi?.({ force: true })
@@ -173,21 +204,24 @@ export async function cancelarReserva(reservaId, userId) {
       }
       if (useApiWaitlist) {
         const occurrenceId = reservaActual?.occurrenceId ?? null
-        if (!occurrenceId) {
-          return { ok: true }
-        }
-        try {
-          await useListaEsperaStore.getState().syncOccurrenceApi?.(occurrenceId)
-        } catch {
-          // noop
+        if (occurrenceId) {
+          try {
+            await useListaEsperaStore.getState().syncOccurrenceApi?.(occurrenceId)
+          } catch {
+            // noop
+          }
         }
       }
-      return { ok: true }
+      return { ok: true, reservation }
     } catch (err) {
       if (import.meta.env.DEV && err?.details) {
         console.error('[cancelarReserva][api] error details', err.details)
       }
-      return { ok: false, error: err.message || 'No se pudo cancelar la reserva' }
+      return {
+        ok: false,
+        code: err?.code ?? err?.error?.code ?? null,
+        error: err.message || 'No se pudo cancelar la reserva',
+      }
     }
   }
 

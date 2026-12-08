@@ -1,20 +1,188 @@
 ﻿import toast from 'react-hot-toast'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { CalendarDays, Check, Pencil, Plus, Search, Star, Trash2, Users, Pause, Play, Package, Tag } from 'lucide-react'
 import styles from '../AdminPanel.module.css'
+import paq from './PaquetesSection.module.css'
 import PaginationControls from '@/components/ui/PaginationControls'
 import {
-  formatPackagePriceLabel,
   formatPackageCreditsLabel,
   formatPackageShareabilityLabel,
-  formatPackageValidityLabel,
   getPackageBenefits,
+  getPackageCredits,
   getPackageDisplayName,
 } from '@/utils/packageDisplay'
 
+const BENEFICIOS_VISIBLES = 3
+
+const ETIQUETA_TOTAL = { all: 'Paquetes', active: 'A la venta', inactive: 'Pausados' }
+
+const FILTROS_ESTADO = [
+  { value: 'all', label: 'Todos' },
+  { value: 'active', label: 'A la venta' },
+  { value: 'inactive', label: 'Pausados' },
+]
+
+function precioDe(p) {
+  const precio = Number(p?.priceMxn ?? p?.price_mxn ?? p?.precio ?? 0)
+  return Number.isFinite(precio) ? precio : 0
+}
+
+function diasDe(p) {
+  const dias = Number(p?.durationDays ?? p?.duration_days ?? p?.vigencia ?? 0)
+  return Number.isFinite(dias) && dias > 0 ? dias : 0
+}
+
+function estaActivo(p, useApiMode) {
+  if (!useApiMode) return p?.isActive ?? p?.is_active ?? true
+  return Boolean(p?.isActive ?? p?.is_active)
+}
+
+function esDestacado(p) {
+  return Boolean(p?.isFeatured ?? p?.is_featured ?? p?.destacado)
+}
+
+function formatoDinero(valor) {
+  return `$${Number(valor || 0).toLocaleString('es-MX', { maximumFractionDigits: 0 })}`
+}
+
+function textoVigencia(p) {
+  const dias = diasDe(p)
+  if (!dias) return 'Vigencia por definir'
+  return `Vigente ${dias} ${dias === 1 ? 'día' : 'días'}`
+}
+
+function formularioEdicion(p, useApiMode) {
+  return {
+    nombre: useApiMode ? String(p.name ?? '') : String(p.name ?? p.nombre ?? ''),
+    precio: String(p.precio ?? p.priceMxn ?? p.price_mxn ?? 0),
+    clases: String(useApiMode ? (p.creditos ?? p.clases ?? 0) : (p.clases ?? p.creditos ?? 0)),
+    vigencia: String(p.vigencia ?? p.durationDays ?? p.duration_days ?? ''),
+    destacado: esDestacado(p),
+    ...(useApiMode ? { isActive: Boolean(p.isActive) } : {}),
+    limitOneSpotPerOccurrence: Boolean(p.limitOneSpotPerOccurrence ?? p.limit_one_spot_per_occurrence ?? false),
+    purchaseOncePerUser: Boolean(p.purchaseOncePerUser ?? p.purchase_once_per_user ?? false),
+    beneficios: [...getPackageBenefits(p)],
+    isShareable: Boolean(p.isShareable),
+    maxBeneficiaries: Number(p.maxBeneficiaries ?? p.max_beneficiaries ?? 0),
+  }
+}
+
+function TarjetaPaquete({ p, useApiMode, onEditar, onEliminar, onToggleActivo, onTogglePopular }) {
+  const nombre = getPackageDisplayName(p)
+  const creditos = getPackageCredits(p)
+  const ilimitado = creditos >= 450
+  const precio = precioDe(p)
+  const activo = estaActivo(p, useApiMode)
+  const destacado = esDestacado(p)
+  const beneficios = getPackageBenefits(p)
+  const compartible = formatPackageShareabilityLabel(p)
+  const precioPorClase = !ilimitado && creditos > 1 && precio > 0 ? precio / creditos : 0
+  const dias = diasDe(p)
+
+  const clases = [paq.card, destacado ? paq.cardPopular : '', activo ? '' : paq.cardPausada].filter(Boolean).join(' ')
+
+  return (
+    <article className={clases} aria-label={`Paquete ${nombre}`}>
+      {destacado && (
+        <div className={paq.cintaPopular}>
+          <Star size={12} fill="currentColor" aria-hidden="true" /> Más popular
+        </div>
+      )}
+
+      <div className={paq.cardArriba}>
+        <span className={`${paq.estado} ${activo ? paq.estadoActivo : paq.estadoPausado}`}>
+          {activo ? 'A la venta' : 'Pausado'}
+        </span>
+        {compartible && (
+          <span className={paq.iconoCompartir} title={compartible}>
+            <Users size={14} aria-hidden="true" />
+          </span>
+        )}
+      </div>
+
+      <h3 className={paq.nombre}>{nombre}</h3>
+      <p className={paq.resumen}>
+        {formatPackageCreditsLabel(p)}
+        {dias ? ` · ${dias} ${dias === 1 ? 'día' : 'días'}` : ''}
+      </p>
+
+      <div className={paq.hero}>
+        <div className={paq.creditos} aria-hidden="true">
+          <span className={paq.creditosNum}>{ilimitado ? '∞' : creditos}</span>
+          <span className={paq.creditosTxt}>{ilimitado || creditos !== 1 ? 'clases' : 'clase'}</span>
+        </div>
+        <div className={paq.precioBloque}>
+          <div className={paq.precio}>
+            {formatoDinero(precio)} <span>MXN</span>
+          </div>
+          {precioPorClase > 0 && (
+            <div className={paq.porClase}>≈ {formatoDinero(precioPorClase)} por clase</div>
+          )}
+        </div>
+      </div>
+
+      <div className={paq.vigencia}>
+        <CalendarDays size={14} aria-hidden="true" />
+        {textoVigencia(p)}
+      </div>
+
+      {beneficios.length > 0 && (
+        <ul className={paq.beneficios}>
+          {beneficios.slice(0, BENEFICIOS_VISIBLES).map((b) => (
+            <li key={b}>
+              <Check size={14} aria-hidden="true" />
+              <span>{b}</span>
+            </li>
+          ))}
+          {beneficios.length > BENEFICIOS_VISIBLES && (
+            <li className={paq.beneficiosMas}>y {beneficios.length - BENEFICIOS_VISIBLES} más…</li>
+          )}
+        </ul>
+      )}
+
+      {(p.limitOneSpotPerOccurrence || p.purchaseOncePerUser || compartible) && (
+        <div className={paq.reglas}>
+          {p.limitOneSpotPerOccurrence && <span className={paq.regla}>1 lugar por clase</span>}
+          {p.purchaseOncePerUser && <span className={paq.regla}>Compra única</span>}
+          {compartible && <span className={paq.regla}>{compartible}</span>}
+        </div>
+      )}
+
+      <div className={paq.acciones}>
+        <button type="button" className={`${paq.accion} ${paq.accionPrincipal}`} onClick={onEditar}>
+          <Pencil size={15} aria-hidden="true" /> Editar
+        </button>
+        <button
+          type="button"
+          className={`${paq.accion} ${destacado ? paq.accionPopularOn : ''}`}
+          onClick={onTogglePopular}
+          aria-pressed={destacado}
+          title={destacado ? 'Quitar la etiqueta «Más popular»' : 'Mostrar este paquete como «Más popular»'}
+        >
+          <Star size={15} fill={destacado ? 'currentColor' : 'none'} aria-hidden="true" />
+          {destacado ? 'Quitar popular' : 'Marcar popular'}
+        </button>
+        {onToggleActivo && (
+          <button
+            type="button"
+            className={paq.accion}
+            onClick={onToggleActivo}
+            title={activo ? 'Deja de venderse, pero no se borra' : 'Vuelve a estar disponible para comprar'}
+          >
+            {activo ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+            {activo ? 'Pausar venta' : 'Volver a vender'}
+          </button>
+        )}
+        <button type="button" className={`${paq.accion} ${paq.accionPeligro}`} onClick={onEliminar}>
+          <Trash2 size={15} aria-hidden="true" /> Eliminar
+        </button>
+      </div>
+    </article>
+  )
+}
+
 export default function PaquetesSection({
   paquetes,
-  transacciones,
-  usuarios,
   openModal,
   setModalEditPaquete,
   setEditPaqueteForm,
@@ -35,306 +203,159 @@ export default function PaquetesSection({
   onToggleFeatured,
 }) {
   const [packageToInactivate, setPackageToInactivate] = useState(null)
+  const [busquedaLocal, setBusquedaLocal] = useState('')
+  const [estadoLocal, setEstadoLocal] = useState('all')
   const totalPages = Math.max(1, Math.ceil((total || paquetes.length || 0) / pageSize))
 
-  if (useApiMode) {
-    return (
-      <>
-        <div className={styles.sectionTopRow}>
-          <div className={styles.usersFilters} style={{ gap: 10 }}>
-            <input
-              className={styles.searchInput}
-              placeholder="Buscar paquete..."
-              value={search}
-              onChange={(event) => setSearch?.(event.target.value)}
-            />
-            <select
-              className={styles.formSelect}
-              value={status}
-              onChange={(event) => setStatus?.(event.target.value)}
-              style={{ minWidth: 140 }}
-            >
-              <option value="all">Todos</option>
-              <option value="active">Activos</option>
-              <option value="inactive">Inactivos</option>
-            </select>
-          </div>
-          <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('paquete')}>
-            + Nuevo Paquete
-          </button>
-        </div>
+  // En modo API la búsqueda y el filtro van al backend; sin API se filtra aquí.
+  const busqueda = useApiMode ? search : busquedaLocal
+  const estado = useApiMode ? status : estadoLocal
+  const cambiarBusqueda = (valor) => (useApiMode ? setSearch?.(valor) : setBusquedaLocal(valor))
+  const cambiarEstado = (valor) => (useApiMode ? setStatus?.(valor) : setEstadoLocal(valor))
 
-        {error && <div style={{ padding: '8px 0', color: '#f87171' }}>{error}</div>}
-        {isLoading && <div style={{ padding: '8px 0', color: 'var(--muted)' }}>Cargando catálogo...</div>}
+  const visibles = useMemo(() => {
+    if (useApiMode) return paquetes
+    const texto = busquedaLocal.trim().toLowerCase()
+    return paquetes.filter((p) => {
+      const activo = estaActivo(p, false)
+      if (estadoLocal === 'active' && !activo) return false
+      if (estadoLocal === 'inactive' && activo) return false
+      return !texto || getPackageDisplayName(p).toLowerCase().includes(texto)
+    })
+  }, [paquetes, useApiMode, busquedaLocal, estadoLocal])
 
-        <div className={styles.paquetesGrid}>
-          {paquetes.map((p) => (
-            <div key={p.id} className={`${styles.paqueteCard} ${p.isFeatured ? styles.featured : ''}`}>
-              {p.isFeatured && <div className={styles.paqueteBadge}>⭐ Más popular</div>}
-              <div className={styles.paqueteName}>{getPackageDisplayName(p)}</div>
-              <div className={styles.paqueteClases}>
-                {formatPackageCreditsLabel(p)} créditos
-                {formatPackageValidityLabel(p) ? ` · ${formatPackageValidityLabel(p).replace('Válido por ', '')}` : ''}
-              </div>
-              <div className={styles.paquetePrice}>
-                {formatPackagePriceLabel(p)}
-              </div>
-              <div className={styles.paqueteStats}>
-                <div className={styles.paqueteStat}><strong>{getPackageBenefits(p).length}</strong> beneficios</div>
-                <div className={styles.paqueteStat}><strong>{p.isActive ? 'activo' : 'inactivo'}</strong></div>
-                {p.limitOneSpotPerOccurrence && (
-                  <div className={styles.paqueteStat}><strong>1 lugar por clase</strong></div>
-                )}
-                {p.purchaseOncePerUser && (
-                  <div className={styles.paqueteStat}><strong>Compra única</strong></div>
-                )}
-                {formatPackageShareabilityLabel(p) && (
-                  <div className={styles.paqueteStat}><strong>{formatPackageShareabilityLabel(p)}</strong></div>
-                )}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                <button
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  style={{ fontSize: 11, padding: '6px' }}
-                  onClick={() => {
-                    setModalEditPaquete(p)
-                    setEditPaqueteForm({
-                      nombre: useApiMode ? String(p.name ?? '') : String(p.name ?? p.nombre ?? ''),
-                      precio: String(p.precio ?? p.priceMxn ?? p.price_mxn ?? 0),
-                      clases: String(p.creditos ?? p.clases ?? 0),
-                      vigencia: String(p.durationDays ?? p.duration_days ?? ''),
-                      destacado: Boolean(p.isFeatured),
-                      isActive: Boolean(p.isActive),
-                      limitOneSpotPerOccurrence: Boolean(
-                        p.limitOneSpotPerOccurrence ?? p.limit_one_spot_per_occurrence ?? false
-                      ),
-                      purchaseOncePerUser: Boolean(
-                        p.purchaseOncePerUser ?? p.purchase_once_per_user ?? false
-                      ),
-                      beneficios: [...getPackageBenefits(p)],
-                      isShareable: Boolean(p.isShareable),
-                      maxBeneficiaries: Number(p.maxBeneficiaries ?? p.max_beneficiaries ?? 0),
-                    })
-                  }}
-                >
-                  ✏️ Editar
-                </button>
-                <button
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  style={{ fontSize: 11, padding: '6px', color: '#ef4444' }}
-                  onClick={async () => {
-                    setPackageToInactivate(p)
-                  }}
-                >
-                  🚫 Eliminar
-                </button>
-                <button
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  style={{ fontSize: 11, padding: '6px', gridColumn: '1/-1', color: p.isActive ? '#d97706' : '#16a34a' }}
-                  onClick={() => onToggleActive?.(p.id, !p.isActive)}
-                >
-                  {p.isActive ? 'Desactivar' : 'Activar'}
-                </button>
-                <button
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  style={{ fontSize: 11, padding: '6px', gridColumn: '1/-1', color: '#d97706' }}
-                  onClick={() => onToggleFeatured?.(p.id, !p.isFeatured)}
-                >
-                  {p.isFeatured ? 'Quitar destacado' : 'Marcar popular'}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+  const resumen = useMemo(() => {
+    const popular = visibles.find(esDestacado)
+    const precios = visibles.map(precioDe).filter((v) => v > 0)
+    return {
+      total: useApiMode ? (total || visibles.length) : visibles.length,
+      desde: precios.length ? Math.min(...precios) : 0,
+      popular: popular ? getPackageDisplayName(popular) : '',
+    }
+  }, [visibles, useApiMode, total])
 
-        {totalPages > 1 && (
-          <div style={{ marginTop: 16 }}>
-            <PaginationControls
-              page={page}
-              totalPages={totalPages}
-              label="Paquetes"
-              compact
-              onPrev={() => onPageChange?.(Math.max(1, page - 1))}
-              onNext={() => onPageChange?.(Math.min(totalPages, page + 1))}
-            />
-          </div>
-        )}
-
-        <div className={styles.card}>
-          <div className={styles.cardHeader}>
-            <div className={styles.cardTitle}>Historial de ventas de paquetes</div>
-            <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-body)' }}>
-              Disponible próximamente en Reportes
-            </span>
-          </div>
-          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13, fontFamily: 'var(--font-body)' }}>
-            Historial de ventas disponible próximamente en Reportes.
-          </div>
-        </div>
-        {packageToInactivate && (
-          <div
-            className={`${styles.modalOverlay} ${styles.open}`}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) setPackageToInactivate(null)
-            }}
-          >
-            <div className={styles.modal} style={{ maxWidth: 520 }}>
-              <div className={styles.modalHeader}>
-                <div className={styles.modalTitle}>Eliminar paquete</div>
-                <button className={styles.modalClose} onClick={() => setPackageToInactivate(null)}>×</button>
-              </div>
-              <div style={{ padding: '8px 0 18px', color: 'var(--muted)', lineHeight: 1.5, fontFamily: 'var(--font-body)' }}>
-                Este paquete dejará de mostrarse como activo y no estará disponible para nuevas compras o asignaciones. El historial se conservará.
-              </div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setPackageToInactivate(null)}>
-                  Cancelar
-                </button>
-                <button
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  style={{ background: '#ef4444', borderColor: '#ef4444' }}
-                  onClick={async () => {
-                    const pkg = packageToInactivate
-                    setPackageToInactivate(null)
-                    await eliminarPaquete?.(pkg.id)
-                  }}
-                >
-                  Eliminar paquete
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </>
-    )
+  const editar = (p) => {
+    setModalEditPaquete(p)
+    setEditPaqueteForm(formularioEdicion(p, useApiMode))
   }
+
+  const togglePopular = (p) => {
+    if (useApiMode) {
+      onToggleFeatured?.(p.id, !esDestacado(p))
+      return
+    }
+    marcarDestacado?.(p.id)
+    toast.success(`"${getPackageDisplayName(p)}" marcado como popular`)
+  }
+
+  const hayFiltro = Boolean(String(busqueda ?? '').trim()) || estado !== 'all'
 
   return (
     <>
-      <div className={styles.sectionTopRow}>
-        <div />
-        <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('paquete')}>
+      <div className={paq.resumenGrid}>
+        <div className={paq.tile}>
+          <span className={paq.tileIcono}><Package size={18} aria-hidden="true" /></span>
+          <div>
+            <div className={paq.tileValor}>{resumen.total}</div>
+            <div className={paq.tileEtiqueta}>{ETIQUETA_TOTAL[estado] ?? 'Paquetes'}</div>
+          </div>
+        </div>
+        <div className={paq.tile}>
+          <span className={`${paq.tileIcono} ${paq.tileIconoVerde}`}><Tag size={18} aria-hidden="true" /></span>
+          <div>
+            <div className={paq.tileValor}>{resumen.desde ? formatoDinero(resumen.desde) : '—'}</div>
+            <div className={paq.tileEtiqueta}>Precio desde</div>
+          </div>
+        </div>
+        <div className={`${paq.tile} ${paq.tilePopular}`}>
+          <span className={`${paq.tileIcono} ${paq.tileIconoDorado}`}><Star size={18} aria-hidden="true" /></span>
+          <div className={paq.tileTexto}>
+            <div className={paq.tileValorTexto}>{resumen.popular || 'Ninguno'}</div>
+            <div className={paq.tileEtiqueta}>Más popular</div>
+          </div>
+        </div>
+      </div>
+
+      <div className={paq.toolbar}>
+        <label className={paq.buscador}>
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            placeholder="Buscar paquete..."
+            aria-label="Buscar paquete"
+            value={busqueda}
+            onChange={(event) => cambiarBusqueda(event.target.value)}
+          />
+        </label>
+        <div className={paq.filtros} role="group" aria-label="Filtrar por estado">
+          {FILTROS_ESTADO.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={estado === f.value}
+              className={`${paq.filtro}${estado === f.value ? ' ' + paq.filtroActivo : ''}`}
+              onClick={() => cambiarEstado(f.value)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <button className={`${styles.btn} ${styles.btnPrimary} ${paq.nuevo}`} onClick={() => openModal('paquete')}>
           + Nuevo Paquete
         </button>
       </div>
-          <div className={styles.paquetesGrid}>
-        {paquetes.map((p) => (
-          <div key={p.id} className={`${styles.paqueteCard} ${p.destacado ? styles.featured : ''}`}>
-            {p.destacado && <div className={styles.paqueteBadge}>⭐ Más popular</div>}
-            <div className={styles.paqueteName}>{getPackageDisplayName(p)}</div>
-            <div className={styles.paqueteClases}>
-              {formatPackageCreditsLabel(p)} clases
-              {formatPackageValidityLabel(p) ? ` · ${formatPackageValidityLabel(p).replace('Válido por ', '')}` : ''}
-            </div>
-            <div className={styles.paquetePrice}>
-              {formatPackagePriceLabel(p)}
-            </div>
-            <div className={styles.paqueteStats}>
-              <div className={styles.paqueteStat}><strong>{getPackageBenefits(p).length}</strong> beneficios</div>
-              {p.limitOneSpotPerOccurrence && (
-                <div className={styles.paqueteStat}><strong>1 lugar por clase</strong></div>
-              )}
-              {p.purchaseOncePerUser && (
-                <div className={styles.paqueteStat}><strong>Compra única</strong></div>
-              )}
-              <div className={styles.paqueteStat}><strong>{formatPackageShareabilityLabel(p) || 'No compartible'}</strong></div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-              <button
-                className={`${styles.btn} ${styles.btnGhost}`}
-                style={{ fontSize: 11, padding: '6px' }}
-                onClick={() => {
-                  setModalEditPaquete(p)
-                  setEditPaqueteForm({
-                    nombre: useApiMode ? String(p.name ?? '') : String(p.name ?? p.nombre ?? ''),
-                    precio: String(p.precio ?? p.priceMxn ?? p.price_mxn ?? 0),
-                    clases: String(p.clases ?? p.creditos ?? 0),
-                    vigencia: String(p.vigencia ?? p.durationDays ?? p.duration_days ?? ''),
-                    destacado: Boolean(p.destacado ?? p.isFeatured),
-                    limitOneSpotPerOccurrence: Boolean(
-                      p.limitOneSpotPerOccurrence ?? p.limit_one_spot_per_occurrence ?? false
-                    ),
-                    purchaseOncePerUser: Boolean(
-                      p.purchaseOncePerUser ?? p.purchase_once_per_user ?? false
-                    ),
-                    beneficios: [...getPackageBenefits(p)],
-                    isShareable: Boolean(p.isShareable),
-                    maxBeneficiaries: Number(p.maxBeneficiaries ?? p.max_beneficiaries ?? 0),
-                  })
-                }}
-              >✏️ Editar</button>
-              <button
-                className={`${styles.btn} ${styles.btnGhost}`}
-                style={{ fontSize: 11, padding: '6px', color: '#ef4444' }}
-                onClick={() => setPackageToInactivate(p)}
-              >
-                🚫 Eliminar
-              </button>
-              {!p.destacado && (
-                <button
-                  className={`${styles.btn} ${styles.btnGhost}`}
-                  style={{ fontSize: 11, padding: '6px', gridColumn: '1/-1', color: '#d97706' }}
-                  onClick={() => { marcarDestacado(p.id); toast.success(`"${getPackageDisplayName(p)}" marcado como popular`) }}
-                >⭐ Marcar popular</button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
 
-      <div className={styles.card}>
-        <div className={styles.cardHeader}>
-          <div className={styles.cardTitle}>Historial de ventas de paquetes</div>
-          <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--font-body)' }}>Descarga disponible en Reportes</span>
+      {error && (
+        <div className={paq.aviso} role="alert">
+          No pudimos cargar los paquetes. {error} Revisa tu conexión e intenta de nuevo.
         </div>
-        <div className={styles.tableWrap}>
-          {(() => {
-            const ventasPaq = transacciones
-              .filter(tx => tx.tipo === 'paquete')
-              .slice().reverse()
-            if (ventasPaq.length === 0) return (
-              <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13, fontFamily: 'var(--font-body)' }}>
-                No hay ventas de paquetes registradas.
-              </div>
-            )
-            return (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Usuario</th><th>Paquete</th><th>Fecha compra</th>
-                    <th>Vencimiento</th><th>Clases rest.</th><th>Monto</th><th>Método</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ventasPaq.map((tx, i) => {
-                    const usuario = usuarios.find(u => u.id === tx.userId)
-                    const paqInfo = paquetes.find(p => tx.concepto?.includes(getPackageDisplayName(p)))
-                    const vencimiento = (() => {
-                      if (!tx.fecha || !paqInfo?.vigencia) return '—'
-                      const dias = parseInt(paqInfo.vigencia) || 30
-                      const d = new Date(tx.fecha + 'T00:00:00')
-                      d.setDate(d.getDate() + dias)
-                      return d.toISOString().split('T')[0]
-                    })()
-                    const clasesRest = usuario?.clasesPaquete ?? '—'
-                    return (
-                      <tr key={i}>
-                        <td>{usuario?.nombre ?? tx.userId ?? '—'}</td>
-                        <td>{tx.concepto ?? '—'}</td>
-                        <td>{tx.fecha ?? '—'}</td>
-                        <td>{vencimiento}</td>
-                        <td>{clasesRest}</td>
-                        <td className={styles.mono}>{tx.monto}</td>
-                        <td>{tx.metodoPago ?? '—'}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )
-          })()}
+      )}
+      {isLoading && <div className={paq.cargando}>Cargando paquetes…</div>}
+
+      {!isLoading && visibles.length === 0 ? (
+        <div className={paq.vacio}>
+          <span className={paq.vacioIcono}><Package size={28} aria-hidden="true" /></span>
+          <h3>{hayFiltro ? 'No encontramos paquetes con ese filtro' : 'Aún no tienes paquetes'}</h3>
+          <p>
+            {hayFiltro
+              ? 'Prueba con otra palabra o elige «Todos».'
+              : 'Crea tu primer paquete para que tus clientes puedan comprar clases.'}
+          </p>
+          {!hayFiltro && (
+            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('paquete')}>
+              <Plus size={15} aria-hidden="true" /> Crear paquete
+            </button>
+          )}
         </div>
-      </div>
+      ) : (
+        <div className={paq.grid}>
+          {visibles.map((p) => (
+            <TarjetaPaquete
+              key={p.id}
+              p={p}
+              useApiMode={useApiMode}
+              onEditar={() => editar(p)}
+              onEliminar={() => setPackageToInactivate(p)}
+              onToggleActivo={useApiMode && onToggleActive ? () => onToggleActive(p.id, !estaActivo(p, true)) : undefined}
+              onTogglePopular={() => togglePopular(p)}
+            />
+          ))}
+        </div>
+      )}
+
+      {useApiMode && totalPages > 1 && (
+        <div style={{ marginTop: 16 }}>
+          <PaginationControls
+            page={page}
+            totalPages={totalPages}
+            label="Paquetes"
+            compact
+            onPrev={() => onPageChange?.(Math.max(1, page - 1))}
+            onNext={() => onPageChange?.(Math.min(totalPages, page + 1))}
+          />
+        </div>
+      )}
+
       {packageToInactivate && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
@@ -345,12 +366,13 @@ export default function PaquetesSection({
           <div className={styles.modal} style={{ maxWidth: 520 }}>
             <div className={styles.modalHeader}>
               <div className={styles.modalTitle}>Eliminar paquete</div>
-              <button className={styles.modalClose} onClick={() => setPackageToInactivate(null)}>×</button>
+              <button className={styles.modalClose} onClick={() => setPackageToInactivate(null)} aria-label="Cerrar">×</button>
             </div>
             <div style={{ padding: '8px 0 18px', color: 'var(--muted)', lineHeight: 1.5, fontFamily: 'var(--font-body)' }}>
-              Este paquete dejará de mostrarse como activo y no estará disponible para nuevas compras o asignaciones. El historial se conservará.
+              «{getPackageDisplayName(packageToInactivate)}» dejará de mostrarse y ya no se podrá comprar ni asignar.
+              Los clientes que ya lo tienen lo conservan y el historial se guarda.
             </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setPackageToInactivate(null)}>
                 Cancelar
               </button>

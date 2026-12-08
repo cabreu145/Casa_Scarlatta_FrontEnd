@@ -1,5 +1,5 @@
 import { ENDPOINTS } from '@/constants/api'
-import { httpDelete, httpGet, httpPost, httpPut } from '@/lib/http'
+import { httpDelete, httpGet, httpPatch, httpPost, httpPut } from '@/lib/http'
 import {
   mapBackendAvailabilityToFrontend,
   mapBackendClassToFrontendClass,
@@ -62,6 +62,23 @@ export async function createClassOccurrenceApi(classId, payload) {
 export async function updateClaseApi(id, payload) {
   const response = await httpPut(ENDPOINTS.claseById(id), payload)
   return mapBackendClassToFrontendClass(response ?? {})
+}
+
+export async function patchOccurrenceApi(classId, occurrenceId, payload) {
+  const response = await httpPatch(ENDPOINTS.claseOcurrenciaById(classId, occurrenceId), payload)
+  return mapBackendOccurrenceToFrontend(response ?? {})
+}
+
+export async function cancelOccurrenceApi(classId, occurrenceId) {
+  const response = await httpPatch(ENDPOINTS.claseOcurrenciaCancelar(classId, occurrenceId), {})
+  return {
+    occurrenceId: response?.occurrence_id ?? occurrenceId,
+    classId: response?.class_id ?? classId,
+    cancelledReservations: response?.cancelled_reservations ?? 0,
+    creditsRefunded: response?.credits_refunded ?? 0,
+    affectedClients: response?.affected_clients ?? 0,
+    waitlistCancelled: response?.waitlist_cancelled ?? 0,
+  }
 }
 
 export async function deleteClaseApi(id) {

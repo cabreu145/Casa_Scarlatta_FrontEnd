@@ -7,14 +7,22 @@ import { getMyCoachAgendaApi } from '@/services/coachAgendaApiService'
 import { buildCoachMetricsFromOccurrences, getTodayOccurrences, mapAgendaToCoachClassRows } from './coachAgendaUtils'
 import {
   LayoutDashboard, CalendarDays,
-  LogOut, ArrowLeft, X, ChevronLeft, ChevronRight, Menu
+  LogOut, ArrowLeft, X, ChevronLeft, ChevronRight, Menu, Gift
 } from 'lucide-react'
+import toast from 'react-hot-toast'
+import MenuPerfil from '@/components/common/MenuPerfil'
+import CortesiasCoachSeccion, { TarjetaCortesiasCoach } from '@/features/cortesias/CortesiasCoachSeccion'
+import { ClasesDelDiaCoach, HeroCoach, StatsSemanaCoach } from './CoachInicio'
+import st from './CoachInicio.module.css'
 import { useReservasStore } from '@/stores/reservasStore'
 import { useUsuariosStore } from '@/stores/usuariosStore'
 import { useOccurrenceRosterQuery, usePublicCoachesQuery } from '@/hooks/useApiQueries'
 import CoachAvatar from '@/components/common/CoachAvatar'
 import { normalizeDiscipline } from '@/utils/discipline'
 import { getClassDisplayTime, getClassTimeToken } from '@/utils/classSchedule'
+import SeatMapViewer from '@/features/clases/SeatMapViewer'
+import WaitlistModal from '@/components/shared/WaitlistModal'
+import CortesiaCoach from '@/features/cortesias/CortesiaCoach'
 import s from './CoachPanel.module.css'
 
 // â”€â”€ Data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -23,23 +31,17 @@ const DAY_KEY_TO_NAME = {
   jue: 'Jueves', vie: 'Viernes', sab: 'Sábado', dom: 'Domingo',
 }
 
-const PERF_BARS = [
-  { label: 'Stride Power',   pct: 90 },
-  { label: 'Stride HIIT',    pct: 75 },
-  { label: 'Stride Fuerza',  pct: 55 },
-  { label: 'Stride Weekend', pct: 30 },
-]
-
 const hoyFecha = new Date()
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre']
 const DIAS_SEMANA = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
 
 const SECTION_META = {
   dashboard:    {
-    title: 'Dashboard',
+    title: 'Inicio',
     sub: `${DIAS_SEMANA[hoyFecha.getDay()]}, ${hoyFecha.getDate()} de ${MESES[hoyFecha.getMonth()]} · Casa Scarlatta`
   },
   'mis-clases': { title: 'Mis Clases', sub: '' },
+  cortesias:    { title: 'Cortesías', sub: 'Regala un lugar en tus clases' },
 }
 
 const getDisciplineLabel = (value) => {
@@ -112,6 +114,8 @@ export default function CoachPanel() {
   const [selectedDay, setSelectedDay] = useState(KEYS[new Date().getDay()])
   const [weekOffset, setWeekOffset]   = useState(0)
   const [modalClass, setModalClass]       = useState(null)  // class object | null
+  const [waitlistClass, setWaitlistClass] = useState(null)  // class object | null
+  const [viewMapClass, setViewMapClass]   = useState(null)  // { cls, occurrenceId } | null
   const { usuario, logout } = useAuth()
   const { clases } = useClasesStore()
   const { coaches } = useCoachesStore()
@@ -155,18 +159,21 @@ export default function CoachPanel() {
     () => buildCoachMetricsFromOccurrences(agendaOccurrences, hoy),
     [agendaOccurrences, hoy]
   )
-  const perfBars = useMemo(() => {
-    if (!useApiMode) return PERF_BARS
-    const cuposPct = coachMetricsApi.capacidadTotal > 0
-      ? Math.round((coachMetricsApi.cuposDisponibles / coachMetricsApi.capacidadTotal) * 100)
-      : 0
-    return [
-      { label: 'Clases semana', pct: Math.max(0, Math.min(100, coachMetricsApi.totalClasesSemana * 10)) },
-      { label: 'Clases hoy', pct: Math.max(0, Math.min(100, coachMetricsApi.clasesHoy * 20)) },
-      { label: 'Ocupacion promedio', pct: Math.max(0, Math.min(100, coachMetricsApi.ocupacionPromedioPct)) },
-      { label: 'Cupos libres', pct: Math.max(0, Math.min(100, cuposPct)) },
-    ]
-  }, [coachMetricsApi, useApiMode])
+  const statsSemana = useMemo(() => {
+    if (useApiMode) {
+      return {
+        clases: coachMetricsApi.totalClasesSemana,
+        inscritos: coachMetricsApi.alumnosTotales,
+        capacidad: coachMetricsApi.capacidadTotal,
+        libres: coachMetricsApi.cuposDisponibles,
+      }
+    }
+    return misClases.reduce((acc, c) => {
+      const max = Number(c.cupoMax) || 0
+      const actual = Number(c.cupoActual) || 0
+      return { clases: acc.clases + 1, inscritos: acc.inscritos + actual, capacidad: acc.capacidad + max, libres: acc.libres + Math.max(0, max - actual) }
+    }, { clases: 0, inscritos: 0, capacidad: 0, libres: 0 })
+  }, [coachMetricsApi, misClases, useApiMode])
 
   // â”€â”€ Semana dinÃ¡mica â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const inicioSem = useMemo(() => calcInicioSemana(weekOffset), [weekOffset])
@@ -240,10 +247,27 @@ export default function CoachPanel() {
   function openModal(cls) { setModalClass(cls) }
   function closeModal()   { setModalClass(null) }
 
-  const navLinks = [
-    { key: 'dashboard',  icon: LayoutDashboard, label: 'Dashboard',  badge: null },
-    { key: 'mis-clases', icon: CalendarDays, label: 'Mis Clases', badge: misClases.length > 0 ? String(misClases.length) : null },
+  const navGroups = [
+    {
+      label: 'Principal',
+      links: [
+        { key: 'dashboard',  icon: LayoutDashboard, label: 'Inicio', color: '#E8A4AD', badge: null },
+        { key: 'mis-clases', icon: CalendarDays, label: 'Mis Clases', color: '#60A5FA', badge: misClases.length > 0 ? String(misClases.length) : null },
+      ],
+    },
+    ...(useApiMode ? [{
+      label: 'Extras',
+      links: [{ key: 'cortesias', icon: Gift, label: 'Cortesías', color: '#C084FC', badge: null }],
+    }] : []),
   ]
+
+  const irAlInicio = () => { setIsSidebarOpen(false); navigate('/') }
+  const cerrarSesion = async () => {
+    setIsSidebarOpen(false)
+    await logout()
+    toast.success('Sesión cerrada. ¡Hasta pronto!')
+    navigate('/', { replace: true })
+  }
 
   return (
     <div className={s.root}>
@@ -255,28 +279,33 @@ export default function CoachPanel() {
           <span className={s.logoBadge}>Coach</span>
         </div>
 
-        <nav className={s.navSection}>
-          <div className={s.navLabel}>Principal</div>
-          {navLinks.map(({ key, icon: Icon, label, badge }) => (
-            <button
-              key={key}
-              className={`${s.navItem} ${activeSection === key ? s.active : ''}`}
-              onClick={() => { setActiveSection(key); setIsSidebarOpen(false) }}
-            >
-              <span className={s.navIcon}><Icon size={16} strokeWidth={1.8} /></span>
-              {label}
-              {badge && <span className={s.badgeCount}>{badge}</span>}
-            </button>
-          ))}
-        </nav>
+        {navGroups.map((group) => (
+          <nav key={group.label} className={s.navSection} aria-label={group.label}>
+            <div className={s.navLabel}>{group.label}</div>
+            {group.links.map(({ key, icon: Icon, label, color, badge }) => (
+              <button
+                key={key}
+                type="button"
+                className={`${s.navItem} ${activeSection === key ? s.active : ''}`}
+                style={{ '--nav-icon-color': color }}
+                aria-current={activeSection === key ? 'page' : undefined}
+                onClick={() => { setActiveSection(key); setIsSidebarOpen(false) }}
+              >
+                <span className={s.navIcon}><Icon size={16} strokeWidth={1.9} /></span>
+                {label}
+                {badge && <span className={s.badgeCount}>{badge}</span>}
+              </button>
+            ))}
+          </nav>
+        ))}
 
         <div className={s.sidebarFooter}>
-          <button className={s.logoutBtn} onClick={() => { logout(); navigate('/') }}>
+          <button type="button" className={s.backBtn} onClick={irAlInicio}>
+            <ArrowLeft size={13} /> Volver al sitio
+          </button>
+          <button type="button" className={s.logoutBtn} onClick={cerrarSesion}>
             <LogOut size={14} strokeWidth={2} />
             Cerrar sesión
-          </button>
-          <button className={s.backBtn} onClick={() => navigate('/')}>
-            <ArrowLeft size={13} /> Volver al sitio
           </button>
         </div>
       </aside>
@@ -301,19 +330,22 @@ export default function CoachPanel() {
             </div>
           </div>
           <div className={s.topbarRight}>
-            <div className={s.topbarProfile}>
-              <div>
-                <div className={s.coachName}>Coach · {usuario?.nombre ?? 'Coach'}</div>
-                <div className={s.coachRole}>{usuario?.especialidad ?? ''}</div>
-              </div>
-              <CoachAvatar
-                name={usuario?.nombre}
-                avatarUrl={coachData?.avatarUrl ?? coachData?.foto}
-                size={36}
-                className={s.coachAvatar}
-                objectPosition="top center"
-              />
-            </div>
+            <MenuPerfil
+              nombre={usuario?.nombre ?? 'Coach'}
+              detalle={usuario?.especialidad || 'Coach'}
+              correo={usuario?.email}
+              avatar={(
+                <CoachAvatar
+                  name={usuario?.nombre}
+                  avatarUrl={coachData?.avatarUrl ?? coachData?.foto}
+                  size={32}
+                  objectPosition="top center"
+                  style={{ background: 'linear-gradient(135deg, #9B2D3C, #6B1F2A)', color: '#fff', border: '1px solid rgba(232,164,173,0.35)' }}
+                />
+              )}
+              onInicio={irAlInicio}
+              onCerrarSesion={cerrarSesion}
+            />
           </div>
         </div>
 
@@ -322,103 +354,26 @@ export default function CoachPanel() {
 
           {/* â•â•â• DASHBOARD â•â•â• */}
           <div className={`${s.section} ${activeSection === 'dashboard' ? s.active : ''}`}>
-            {/* Greeting */}
-            <div className={s.greeting}>
-              <h1 className={s.greetingTitle}>Hola, {usuario?.nombre?.split(' ')[0] ?? 'Coach'} 👋</h1>
-              <p className={s.greetingSub}>
-                Tienes <strong style={{ color:'var(--blush)' }}>{clasesHoy.length} {clasesHoy.length === 1 ? 'clase' : 'clases'}</strong> hoy · {diaHoy}, {hoy.getDate()} de {['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][hoy.getMonth()]}
-              </p>
+            <HeroCoach
+              nombre={usuario?.nombre?.split(' ')[0] ?? 'Coach'}
+              clasesHoy={clasesHoy.length}
+              onVerClases={() => setActiveSection('mis-clases')}
+              onDarCortesia={useApiMode ? () => setActiveSection('cortesias') : undefined}
+            />
+
+            <StatsSemanaCoach {...statsSemana} cargando={useApiMode && agendaLoading} />
+
+            <div className={st.grid2}>
+              <ClasesDelDiaCoach
+                usarApi={useApiMode}
+                nombreCoach={usuario?.nombre ?? 'Coach'}
+                clasesRespaldo={misClases}
+                onAbrir={openModal}
+                etiquetaDisciplina={getDisciplineLabel}
+              />
+              {useApiMode && <TarjetaCortesiasCoach onAbrir={() => setActiveSection('cortesias')} />}
             </div>
-
-            {/* Today + Quick perf */}
-            <div className={s.grid3}>
-              <div className={s.card}>
-                <div className={s.cardHeader}>
-                  <div>
-                    <div className={s.cardTitle}>Clases de hoy</div>
-                    <div className={s.cardSubtitle}>{diaHoy}, {hoy.getDate()} de {['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][hoy.getMonth()]}</div>
-                  </div>
-                  <span className={`${s.pill} ${s.pillStride}`}>{clasesHoy.length} {clasesHoy.length === 1 ? 'clase' : 'clases'}</span>
-                </div>
-                <div className={s.cardBody}>
-                  {useApiMode && agendaLoading ? (
-                    <p style={{ textAlign:'center', color:'var(--muted)', fontSize:13, padding:'20px 0' }}>
-                      Cargando clases de hoy...
-                    </p>
-                  ) : useApiMode && agendaError ? (
-                    <p style={{ textAlign:'center', color:'#e85a5a', fontSize:13, padding:'20px 0' }}>
-                      No se pudieron cargar las clases de hoy.
-                    </p>
-                  ) : useApiMode && clasesHoy.length === 0 ? (
-                    <p style={{ textAlign:'center', color:'var(--muted)', fontSize:13, padding:'20px 0' }}>
-                      No tienes clases asignadas hoy.
-                    </p>
-                  ) : clasesHoy.map(cls => {
-                    const booked = cls.cupoActual
-                    const cap = cls.cupoMax
-                    const color = availColor(booked, cap)
-                    return (
-                      <div key={cls.id} className={s.classCardToday} onClick={() => openModal(cls)}>
-                        <div className={s.classTimeBlock}>
-                          <div className={s.classTime}>{getClassDisplayTime(cls)}</div>
-                          <div className={s.classDuration}>60 min</div>
-                        </div>
-                        <div className={s.classDivider} />
-                        <div className={s.classInfo}>
-                          <div className={s.className}>{cls.nombre}</div>
-                          <div className={s.classMeta}>
-                            <span className={`${s.pill} ${isSlowDiscipline(cls.discipline ?? cls.classDiscipline ?? cls.tipo) ? s.pillSlow : s.pillStride}`}>
-                              {getDisciplineLabel(cls.discipline ?? cls.classDiscipline ?? cls.tipo)}
-                            </span>
-                            <span className={s.classLocation}>Sala Principal</span>
-                          </div>
-                        </div>
-                        <div className={s.classAvailability}>
-                          <div className={`${s.availCount} ${s[color]}`}>{cls.cupoActual} / {cls.cupoMax}</div>
-                          <div className={s.availBar}>
-                            <div className={`${s.availFill} ${s[color]}`} style={{ width: `${cls.cupoActual / cls.cupoMax * 100}%` }} />
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Quick performance */}
-              <div className={s.card}>
-                <div className={s.cardHeader}>
-                  <div>
-                    <div className={s.cardTitle}>Esta semana</div>
-                    <div className={s.cardSubtitle}>
-                      {useApiMode
-                        ? `${coachMetricsApi.totalClasesSemana} clases · ${coachMetricsApi.alumnosTotales}/${coachMetricsApi.capacidadTotal} inscritos`
-                        : 'Ocupación por clase'}
-                    </div>
-                  </div>
-                </div>
-                <div className={s.cardBody}>
-                  {useApiMode && agendaLoading ? (
-                    <p style={{ textAlign:'center', color:'var(--muted)', fontSize:13, padding:'20px 0' }}>
-                      Cargando métricas semanales...
-                    </p>
-                  ) : useApiMode && agendaError ? (
-                    <p style={{ textAlign:'center', color:'#e85a5a', fontSize:13, padding:'20px 0' }}>
-                      No se pudieron calcular métricas de agenda.
-                    </p>
-                  ) : (
-                    perfBars.map(({ label, pct }) => (
-                      <div key={label} className={s.perfRow}>
-                        <div className={s.perfLabel}>{label}</div>
-                        <div className={s.perfBar}><div className={s.perfFill} style={{ width: `${pct}%` }} /></div>
-                        <div className={s.perfPct}>{pct}%</div>
-                      </div>
-                    ))
-                  )}
-	                </div>
-	              </div>
-	            </div>
-	            {/* Full week table */}
+            {/* Full week table */}
 	            <div className={s.card}>
               <div className={s.cardHeader}>
                 <div>
@@ -435,7 +390,7 @@ export default function CoachPanel() {
                   No tienes clases asignadas esta semana.
                 </div>
               ) : (
-                <WeekTable classes={misClases} onOpen={openModal} />
+                <WeekTable classes={misClases} onOpen={openModal} onOpenWaitlist={setWaitlistClass} onViewMap={cls => { const oId = cls.occurrenceId ?? cls.occurrence_id ?? null; if (oId) setViewMapClass({ cls, occurrenceId: oId, fecha: cls.fecha ? new Date(cls.fecha + 'T12:00:00') : null }) }} />
               )}
             </div>
           </div>
@@ -443,7 +398,7 @@ export default function CoachPanel() {
           {/* â•â•â• MIS CLASES â•â•â• */}
           <div className={`${s.section} ${activeSection === 'mis-clases' ? s.active : ''}`}>
             <div style={{ marginBottom: 24 }}>
-              <h1 style={{ fontFamily:'var(--font-display)', fontSize:30, fontStyle:'italic', fontWeight:400 }}>Mis Clases</h1>
+              <h1 style={{ fontFamily:'var(--font-display)', fontSize:30, fontWeight: 600 }}>Mis Clases</h1>
               <p style={{ fontSize:13, color:'var(--muted)', marginTop:4 }}>Alumnos inscritos en tus clases</p>
             </div>
 
@@ -511,19 +466,26 @@ export default function CoachPanel() {
               )
               return filtered.length > 0 ? (
                 <div className={s.card}>
-                  <MisClasesTable classes={filtered} onOpen={openModal} />
+                  <MisClasesTable classes={filtered} onOpen={openModal} onOpenWaitlist={setWaitlistClass} onViewMap={cls => { const oId = cls.occurrenceId ?? cls.occurrence_id ?? null; if (oId) setViewMapClass({ cls, occurrenceId: oId, fecha: cls.fecha ? new Date(cls.fecha + 'T12:00:00') : null }) }} />
                 </div>
               ) : (
                 <div className={s.card}>
                   <div style={{ textAlign:'center', padding:'48px 24px' }}>
                     <div style={{ fontSize:32, marginBottom:12, opacity:0.4 }}>📅</div>
-                    <p style={{ fontFamily:'var(--font-display)', fontSize:18, fontStyle:'italic', color:'rgba(255,255,255,0.5)', marginBottom:6 }}>Sin clases este día</p>
+                    <p style={{ fontFamily:'var(--font-display)', fontSize:18, color:'rgba(255,255,255,0.5)', marginBottom:6 }}>Sin clases este día</p>
                     <p style={{ fontSize:12, color:'var(--muted)' }}>No tienes clases programadas para el {dayName.toLowerCase()}</p>
                   </div>
                 </div>
               )
             })()}
           </div>
+
+          {/* CORTESÍAS */}
+          {useApiMode && (
+            <div className={`${s.section} ${activeSection === 'cortesias' ? s.active : ''}`}>
+              {activeSection === 'cortesias' && <CortesiasCoachSeccion nombreCoach={usuario?.nombre ?? 'Coach'} />}
+            </div>
+          )}
 
         </div>{/* /content */}
       </main>
@@ -540,12 +502,30 @@ export default function CoachPanel() {
       >
         {modalClass && <ClassModal cls={modalClass} onClose={closeModal} useApiMode={useApiMode} />}
       </div>
+
+      {waitlistClass && (
+        <WaitlistModal
+          occurrenceId={waitlistClass.occurrenceId ?? waitlistClass.occurrence_id ?? null}
+          claseNombre={waitlistClass.nombre}
+          dayLabel={`${waitlistClass.dia ?? ''} · ${getClassDisplayTime(waitlistClass)}`}
+          onClose={() => setWaitlistClass(null)}
+        />
+      )}
+
+      {viewMapClass && (
+        <SeatMapViewer
+          cls={viewMapClass.cls}
+          occurrenceId={viewMapClass.occurrenceId}
+          fecha={viewMapClass.fecha}
+          onClose={() => setViewMapClass(null)}
+        />
+      )}
     </div>
   )
 }
 
 // â”€â”€ Sub-components â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function WeekTable({ classes, onOpen }) {
+function WeekTable({ classes, onOpen, onOpenWaitlist, onViewMap }) {
   const s2 = s
   const hoy = new Date()
   const DIAS = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
@@ -567,7 +547,9 @@ function WeekTable({ classes, onOpen }) {
       <tbody>
         {classes.map(cls => {
           const color = availColor(cls.cupoActual, cls.cupoMax)
-          const esHoy = cls.dia === diaHoy          
+          const esHoy = cls.dia === diaHoy
+          const isMapCls = ['slow','stryde'].includes(normalizeDiscipline(cls.discipline ?? cls.classDiscipline ?? cls.tipo))
+          const hasOcc = Boolean(cls.occurrenceId ?? cls.occurrence_id)
           return (
             <tr
               key={cls.id}
@@ -609,12 +591,21 @@ function WeekTable({ classes, onOpen }) {
                 )}
               </td>
               <td>
-                <button
-                  className={s2.btnSm}
-                  onClick={e => { e.stopPropagation(); onOpen(cls) }}
-                >
-                  Ver alumnos
-                </button>
+                <div style={{ display:'flex', gap:6 }}>
+                  <button className={s2.btnSm} onClick={e => { e.stopPropagation(); onOpen(cls) }}>
+                    Ver alumnos
+                  </button>
+                  {cls.cupoActual >= cls.cupoMax && (
+                    <button className={s2.btnSm} style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B', borderColor: 'rgba(245,158,11,0.25)' }} onClick={e => { e.stopPropagation(); onOpenWaitlist(cls) }}>
+                      ⏳ Espera
+                    </button>
+                  )}
+                  {isMapCls && hasOcc && (
+                    <button className={s2.btnSm} style={{ background:'rgba(232,164,173,0.12)', color:'var(--blush)', borderColor:'rgba(232,164,173,0.25)' }} onClick={e => { e.stopPropagation(); onViewMap(cls) }}>
+                      Ver mapa
+                    </button>
+                  )}
+                </div>
               </td>
             </tr>
           )
@@ -625,7 +616,7 @@ function WeekTable({ classes, onOpen }) {
   )
 }
 
-function MisClasesTable({ classes, onOpen }) {
+function MisClasesTable({ classes, onOpen, onOpenWaitlist, onViewMap }) {
   const s2 = s
   const hoy = new Date()
   const DIAS = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']
@@ -650,6 +641,8 @@ function MisClasesTable({ classes, onOpen }) {
           const { label, cls: stCls } = classStatusLabel(cls.cupoActual, cls.cupoMax)
           const stStyle = statusColor(stCls)
           const esHoy = cls.dia === diaHoy
+          const isMapCls2 = ['slow','stryde'].includes(normalizeDiscipline(cls.discipline ?? cls.classDiscipline ?? cls.tipo))
+          const hasOcc2 = Boolean(cls.occurrenceId ?? cls.occurrence_id)
           return (
             <tr
               key={cls.id}
@@ -686,12 +679,21 @@ function MisClasesTable({ classes, onOpen }) {
                 }
               </td>
               <td>
-                <button
-                  className={s2.btnSm}
-                  onClick={e => { e.stopPropagation(); onOpen(cls) }}
-                >
-                  Ver alumnos
-                </button>
+                <div style={{ display:'flex', gap:6 }}>
+                  <button className={s2.btnSm} onClick={e => { e.stopPropagation(); onOpen(cls) }}>
+                    Ver alumnos
+                  </button>
+                  {cls.cupoActual >= cls.cupoMax && (
+                    <button className={s2.btnSm} style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B', borderColor: 'rgba(245,158,11,0.25)' }} onClick={e => { e.stopPropagation(); onOpenWaitlist(cls) }}>
+                      ⏳ Espera
+                    </button>
+                  )}
+                  {isMapCls2 && hasOcc2 && (
+                    <button className={s2.btnSm} style={{ background:'rgba(232,164,173,0.12)', color:'var(--blush)', borderColor:'rgba(232,164,173,0.25)' }} onClick={e => { e.stopPropagation(); onViewMap(cls) }}>
+                      Ver mapa
+                    </button>
+                  )}
+                </div>
               </td>
             </tr>
           )
@@ -777,7 +779,14 @@ function ClassModal({ cls, onClose, useApiMode = false }) {
           <div key={r.reservationId ?? r.id ?? `${r.userId ?? r.user_id}-${r.nombreUsuario}`} className={s2.studentRow}>
             <div className={s2.studentAvatar}>{r.nombreUsuario?.charAt(0) ?? '?'}</div>
             <div style={{ flex: 1 }}>
-              <div className={s2.studentName}>{r.nombreUsuario ?? `Usuario #${r.userId}`}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className={s2.studentName}>{r.nombreUsuario ?? `Usuario #${r.userId}`}</span>
+                {r.isCourtesy && (
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'rgba(168,85,247,0.15)', color: '#a855f7', letterSpacing: '0.06em' }}>
+                    CORTESÍA
+                  </span>
+                )}
+              </div>
               <div className={s2.studentSub}>
                 {r.email ?? r.phone ?? 'Sin contacto'}
                 {' · '}
@@ -793,6 +802,9 @@ function ClassModal({ cls, onClose, useApiMode = false }) {
             </span>
           </div>
         ))}
+        {useApiMode && occurrenceId && !pasada && (
+          <CortesiaCoach occurrenceId={occurrenceId} lugaresLibres={avail} />
+        )}
       </div>
       <div className={s2.modalFooter}>
         <span style={{ fontSize:12, color:'var(--muted)' }}>{currentCount} alumnos inscritos</span>

@@ -1,0 +1,12 @@
+/* Fila «Resumen del día» + «¿En qué se gastó y qué se vendió?» (orden de Barberclub). */
+.filaResumen {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 1100px) {
+  .filaResumen { grid-template-columns: minmax(0, 1fr); }
+}

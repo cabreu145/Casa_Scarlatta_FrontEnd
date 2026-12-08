@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
+import { contenidoDePagina } from '@/features/sitioWeb/contenidoSitio'
 import styles from './HeroCarousel.module.css'
 
 const INTERVAL = 4000
@@ -25,6 +26,7 @@ function buildHeroSrcset(url) {
 
 export default function HeroCarousel() {
   const cfg    = useEffectiveSiteConfiguration()
+  const textos = contenidoDePagina(cfg.config, 'inicio').hero
   const slides = cfg.get('carouselHero')
 
   const [current, setCurrent] = useState(0)
@@ -138,11 +140,11 @@ export default function HeroCarousel() {
 
       <div className={styles.content}>
         <div className={styles.logoWrap}>
-          <span className={styles.logoCasa}>casa</span>
-          <span className={styles.logoScarlatta}>Scarlatta</span>
+          <span className={styles.logoCasa}>{textos.marcaLinea1}</span>
+          <span className={styles.logoScarlatta}>{textos.marcaLinea2}</span>
         </div>
-        <p className={styles.tagline}>Wellness Center</p>
-        <Link to="/clases" className={styles.cta}>Reservar</Link>
+        <p className={styles.tagline}>{textos.lema}</p>
+        <Link to="/clases" className={styles.cta}>{textos.boton}</Link>
       </div>
 
       <div className={styles.dots} role="tablist" aria-label="Slides">

@@ -64,7 +64,7 @@ function AnimatedRoutes() {
             <Route path="/coach/mis-clases" element={<Navigate to="/coach/dashboard" replace />} />
 
             <Route path="/admin/dashboard" element={<ProtectedRoute rolRequerido="admin"><AdminPanel /></ProtectedRoute>} />
-            <Route path="/cajero/dashboard" element={<ProtectedRoute rolRequerido="cajero_pos"><AdminPanel initialSection="pos" /></ProtectedRoute>} />
+            <Route path="/cajero/dashboard" element={<ProtectedRoute rolRequerido="cajero_pos"><AdminPanel initialSection="recepcion" /></ProtectedRoute>} />
             <Route path="/admin/coaches"  element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/usuarios" element={<Navigate to="/admin/dashboard" replace />} />
             <Route path="/admin/clases"   element={<Navigate to="/admin/dashboard" replace />} />

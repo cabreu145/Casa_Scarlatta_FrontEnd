@@ -3,7 +3,7 @@ import { queryKeys } from '@/api/queryKeys'
 import { getMyFinancialStateApi, getMyCreditMovementsPaginatedApi } from '@/services/financialStateApiService'
 import { getClasesApi, getClasesPaginatedApi, getClaseByIdApi } from '@/services/clasesApiService'
 import { useClasesStore } from '@/stores/clasesStore'
-import { getOccurrencesByClassApi } from '@/services/occurrencesApiService'
+import { clearOccurrencesCache, getOccurrencesByClassApi } from '@/services/occurrencesApiService'
 import {
   addClientMembershipBeneficiaryApi,
   addMyMembershipBeneficiaryApi,
@@ -24,8 +24,12 @@ import {
 import {
   executeCashClosing,
   getCashClosingDetail,
+  getCashShiftSummary,
   getTodayCashClosingSummary,
   listCashClosings,
+  openCashShift,
+  registerCashMovement,
+  cancelCashMovement,
 } from '@/services/cashClosingsApiService'
 import {
   getFinanceCategories,
@@ -36,9 +40,13 @@ import {
   getRecentFinanceSales,
 } from '@/services/financeApiService'
 import {
+  getClientPackagePurchaseHistory,
+  getClientRetentionReport,
   getCoachPaymentsReport,
   getCoachesReport,
   getFinanceReport,
+  getInventoryMovementHistory,
+  getInventoryReport,
   getOccupancyByDisciplineReport,
   getPackagesReport,
   getPosReport,
@@ -51,7 +59,11 @@ import {
   sendTestEmailApi,
   updateEmailConfigApi,
 } from '@/services/emailConfigApiService'
-import { getPaymentStatusApi } from '@/services/paymentsApiService'
+import {
+  cancelPendingPaymentAdminApi,
+  getClientPaymentsAdminApi,
+  getPaymentStatusApi,
+} from '@/services/paymentsApiService'
 import {
   getSiteConfigurationApi,
   updateSiteConfigurationApi,
@@ -85,6 +97,8 @@ import {
   cancelarReservaApi,
   cancelarReservasMultipleApi,
   crearReservaApi,
+  otorgarCreditoCortesiaApi,
+  revocarCreditoCortesiaApi,
   getMisReservasPaginatedApi,
   getOccurrenceRosterApi,
 } from '@/services/reservasApiService'
@@ -95,6 +109,8 @@ import {
   deleteClientApi,
   getClientByIdApi,
   getClientsPaginatedApi,
+  getAllClientsForReportApi,
+  getClientMembershipCreditLedgerApi,
   updateClientMembershipExpirationApi,
   updateClientApi,
 } from '@/services/clientsApiService'
@@ -105,6 +121,7 @@ import {
   releaseSpotHoldApi,
 } from '@/services/equipmentReservationApiService'
 import {
+  adjustProductStockApi,
   createProductApi,
   createSaleApi,
   deleteProductApi,
@@ -112,8 +129,11 @@ import {
   getSaleByIdApi,
   getSaleTicketApi,
   getSalesApi,
+  getAllSalesForReportApi,
+  restockProductApi,
   updateProductApi,
   updateProductStatusApi,
+  voidSaleApi,
 } from '@/services/posApiService'
 import {
   createProductCategoryApi,
@@ -129,6 +149,7 @@ import {
   updatePayTableApi,
 } from '@/services/payTableApiService'
 import { getWaitlistByOccurrenceApi } from '@/services/waitlistApiService'
+import { getMembershipEligibilityErrorMessage } from '@/utils/reservationEligibility'
 
 const shortDefaults = {
   staleTime: 30_000,
@@ -166,10 +187,10 @@ export function useMyMembershipsQuery({ enabled = false, refetchInterval = 15_00
   })
 }
 
-export function useMyCreditMovementsQuery({ page = 1, pageSize = 8, enabled = false, refetchInterval = 15_000 } = {}) {
+export function useMyCreditMovementsQuery({ page = 1, pageSize = 8, membershipId, enabled = false, refetchInterval = 15_000 } = {}) {
   return useQuery({
-    queryKey: queryKeys.myCreditMovements({ page, pageSize }),
-    queryFn: () => getMyCreditMovementsPaginatedApi({ page, pageSize }),
+    queryKey: queryKeys.myCreditMovements({ page, pageSize, membershipId }),
+    queryFn: () => getMyCreditMovementsPaginatedApi({ page, pageSize, membershipId }),
     enabled,
     placeholderData: (previousData) => previousData,
     refetchInterval,
@@ -178,13 +199,15 @@ export function useMyCreditMovementsQuery({ page = 1, pageSize = 8, enabled = fa
   })
 }
 
-export function useMyPaymentsQuery({ page = 1, pageSize = 10, status, enabled = false } = {}) {
+export function useMyPaymentsQuery({ page = 1, pageSize = 10, status, enabled = false, refetchInterval = 15_000 } = {}) {
   return useQuery({
     queryKey: queryKeys.myPayments({ page, pageSize, status: status || 'all' }),
     queryFn: () => getMyPaymentsApi({ page, pageSize, status }),
     enabled,
     placeholderData: (previousData) => previousData,
+    refetchInterval,
     ...shortDefaults,
+    ...softRealtimeDefaults,
   })
 }
 
@@ -207,6 +230,27 @@ export function usePaymentStatusQuery(externalReference, options = {}) {
     refetchOnWindowFocus,
     retry,
     ...restOptions,
+  })
+}
+
+export function useAdminClientPaymentsQuery({ clientId, page = 1, pageSize = 10, status, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminClientPayments(clientId, { page, pageSize, status: status || 'all' }),
+    queryFn: () => getClientPaymentsAdminApi({ clientId, page, pageSize, status }),
+    enabled: Boolean(clientId) && enabled,
+    placeholderData: (previousData) => previousData,
+    ...shortDefaults,
+  })
+}
+
+export function useCancelPendingPaymentAdminMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ externalReference }) => cancelPendingPaymentAdminApi({ externalReference }),
+    onSuccess: async (_, variables) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.adminClientPayments(variables?.clientId, {}).slice(0, 3) })
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'clients'] })
+    },
   })
 }
 
@@ -367,6 +411,15 @@ export function usePosSalesQuery({
   })
 }
 
+export function useAllSalesForReportQuery({ from, to, enabled = false } = {}) {
+  return useQuery({
+    queryKey: ['sales', 'report', 'all', from || '', to || ''],
+    queryFn: () => getAllSalesForReportApi({ from, to }),
+    enabled,
+    ...shortDefaults,
+  })
+}
+
 export function usePosSaleDetailQuery(saleId, { enabled = false } = {}) {
   return useQuery({
     queryKey: queryKeys.posSaleDetail(saleId),
@@ -411,6 +464,7 @@ export function useCashClosingsQuery({
   pageSize = 20,
   from,
   to,
+  shiftKey,
   enabled = false,
 } = {}) {
   const normalizedPageSize = Math.min(Math.max(1, Number(pageSize) || 20), 100)
@@ -420,8 +474,9 @@ export function useCashClosingsQuery({
       pageSize: normalizedPageSize,
       from: from || '',
       to: to || '',
+      shiftKey: shiftKey || '',
     }),
-    queryFn: () => listCashClosings({ page, pageSize: normalizedPageSize, from, to }),
+    queryFn: () => listCashClosings({ page, pageSize: normalizedPageSize, from, to, shiftKey }),
     enabled,
     placeholderData: (previousData) => previousData,
     ...shortDefaults,
@@ -437,6 +492,57 @@ export function useCashClosingDetailQuery(id, { enabled = false } = {}) {
   })
 }
 
+export function useCashShiftSummaryQuery({ date, shiftKey, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.cashClosings.shiftSummary({ date: date || '', shiftKey: shiftKey || '' }),
+    queryFn: () => getCashShiftSummary({ date, shiftKey }),
+    enabled: Boolean(enabled && date && shiftKey),
+    ...shortDefaults,
+  })
+}
+
+export function useOpenCashShiftMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: openCashShift,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+      queryClient.invalidateQueries({ queryKey: ['finance'] })
+    },
+  })
+}
+
+export function useExecuteCashShiftMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: executeCashClosing,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+      queryClient.invalidateQueries({ queryKey: ['finance'] })
+    },
+  })
+}
+
+export function useRegisterCashMovementMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ closureId, ...payload }) => registerCashMovement(closureId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+    },
+  })
+}
+
+export function useCancelCashMovementMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ closureId, movementId, reason }) => cancelCashMovement(closureId, movementId, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashClosings'] })
+    },
+  })
+}
+
 export function useExpensesQuery({
   page = 1,
   pageSize = 20,
@@ -445,6 +551,7 @@ export function useExpensesQuery({
   category,
   status,
   paymentMethod,
+  origin,
   enabled = false,
 } = {}) {
   const normalizedPageSize = Math.min(Math.max(1, Number(pageSize) || 20), 100)
@@ -457,6 +564,7 @@ export function useExpensesQuery({
       category: category || 'all',
       status: status || 'all',
       paymentMethod: paymentMethod || 'all',
+      origin: origin || 'all',
     }),
     queryFn: () => listExpenses({
       page,
@@ -466,6 +574,7 @@ export function useExpensesQuery({
       category,
       status,
       paymentMethod,
+      origin,
     }),
     enabled,
     placeholderData: (previousData) => previousData,
@@ -581,6 +690,42 @@ export function usePosReportQuery({ from, to, enabled = false } = {}) {
   })
 }
 
+export function useInventoryReportQuery({ from, to, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.reports.inventory({ from: from || '', to: to || '' }),
+    queryFn: () => getInventoryReport({ from, to }),
+    enabled,
+    ...shortDefaults,
+  })
+}
+
+export function useInventoryMovementHistoryQuery({ productId, from, to, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.reports.inventoryHistory(productId, { from: from || '', to: to || '' }),
+    queryFn: () => getInventoryMovementHistory(productId, { from, to }),
+    enabled: enabled && Boolean(productId),
+    ...shortDefaults,
+  })
+}
+
+export function useClientRetentionReportQuery({ riskThresholdDays, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.reports.clientRetention({ riskThresholdDays: riskThresholdDays || '' }),
+    queryFn: () => getClientRetentionReport({ riskThresholdDays }),
+    enabled,
+    ...shortDefaults,
+  })
+}
+
+export function useClientPackagePurchaseHistoryQuery({ userId, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.reports.clientPackageHistory(userId),
+    queryFn: () => getClientPackagePurchaseHistory(userId),
+    enabled: enabled && Boolean(userId),
+    ...shortDefaults,
+  })
+}
+
 export function useCoachesReportQuery({ from, to, enabled = false } = {}) {
   return useQuery({
     queryKey: queryKeys.reports.coaches({ from: from || '', to: to || '' }),
@@ -626,6 +771,7 @@ export function useActivityQuery({
   actorId,
   entityType,
   entityId,
+  search,
   enabled = false,
 } = {}) {
   const normalizedPageSize = Math.min(Math.max(1, Number(pageSize) || 20), 100)
@@ -639,6 +785,7 @@ export function useActivityQuery({
       actorId: actorId || '',
       entityType: entityType || '',
       entityId: entityId || '',
+      search: search || '',
     }),
     queryFn: () => getActivityApi({
       page,
@@ -649,6 +796,7 @@ export function useActivityQuery({
       actorId,
       entityType,
       entityId,
+      search,
     }),
     enabled,
     placeholderData: (previousData) => previousData,
@@ -975,12 +1123,13 @@ export function useUpdateRbacUserPermissionOverridesMutation() {
   })
 }
 
-export function useWaitlistByOccurrenceQuery(occurrenceId, { enabled = false } = {}) {
+export function useWaitlistByOccurrenceQuery(occurrenceId, { enabled = false, refetchInterval } = {}) {
   return useQuery({
     queryKey: queryKeys.waitlist.byOccurrence(occurrenceId),
     queryFn: () => getWaitlistByOccurrenceApi(occurrenceId),
     enabled: Boolean(enabled && occurrenceId),
     ...shortDefaults,
+    ...(refetchInterval !== undefined ? { refetchInterval } : {}),
   })
 }
 
@@ -1030,6 +1179,7 @@ export function useCreatePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })
@@ -1043,6 +1193,7 @@ export function useUpdatePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })
@@ -1056,6 +1207,7 @@ export function useDeletePayTableMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.payTable.all }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'coachesPayments'] }),
+        queryClient.invalidateQueries({ queryKey: ['teamPayments', 'period'] }),
       ])
     },
   })
@@ -1085,6 +1237,26 @@ export function useUpdateProductStatusMutation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ id, status }) => updateProductStatusApi(id, status),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'products'] })
+    },
+  })
+}
+
+export function useRestockProductMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, quantity, reason }) => restockProductApi(id, { quantity, reason }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'products'] })
+    },
+  })
+}
+
+export function useAdjustProductStockMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, newStock, reason }) => adjustProductStockApi(id, { newStock, reason }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'products'] })
     },
@@ -1172,6 +1344,7 @@ export function invalidatePosSaleSideEffects(queryClient, { customerId } = {}) {
 }
 
 export function invalidateClassSideEffects(queryClient, { classId, occurrenceId, coachId } = {}) {
+  clearOccurrencesCache()
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['classes'] }),
     queryClient.invalidateQueries({ queryKey: ['coaches'] }),
@@ -1208,6 +1381,20 @@ export function useCreatePosSaleMutation() {
     onSuccess: async (_, variables) => {
       await Promise.all([
         invalidatePosSaleSideEffects(queryClient, { customerId: variables?.customerId }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'sales'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'products'] }),
+      ])
+    },
+  })
+}
+
+export function useVoidSaleMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }) => voidSaleApi(id, reason),
+    onSuccess: async (data) => {
+      await Promise.all([
+        invalidatePosSaleSideEffects(queryClient, { customerId: data?.customerId }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'sales'] }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'pos', 'products'] }),
       ])
@@ -1287,11 +1474,30 @@ export function useAdminClientsQuery({ page = 1, pageSize = 20, search, status, 
   })
 }
 
+export function useAllClientsForReportQuery({ enabled = false } = {}) {
+  return useQuery({
+    queryKey: ['clients', 'report', 'all'],
+    queryFn: () => getAllClientsForReportApi(),
+    enabled,
+    ...shortDefaults,
+  })
+}
+
 export function useAdminClientDetailQuery(clientId, { enabled = false } = {}) {
   return useQuery({
     queryKey: queryKeys.adminClientDetail(clientId),
     queryFn: () => getClientByIdApi(clientId),
     enabled: Boolean(enabled && clientId),
+    ...shortDefaults,
+  })
+}
+
+export function useAdminClientMembershipCreditLedgerQuery(clientId, membershipId, { page = 1, pageSize = 20, enabled = false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.adminClientMembershipCreditLedger(clientId, membershipId, { page, pageSize }),
+    queryFn: () => getClientMembershipCreditLedgerApi(clientId, membershipId, { page, pageSize }),
+    enabled: Boolean(enabled && clientId && membershipId),
+    placeholderData: (previousData) => previousData,
     ...shortDefaults,
   })
 }
@@ -1305,6 +1511,7 @@ function invalidateAdminClients(queryClient, clientId) {
     queryClient.invalidateQueries({ queryKey: queryKeys.myFinancialState }),
     queryClient.invalidateQueries({ queryKey: queryKeys.myMemberships }),
     queryClient.invalidateQueries({ queryKey: queryKeys.myCreditMovements() }),
+    queryClient.invalidateQueries({ queryKey: ['admin', 'clients', clientId, 'memberships'] }),
     queryClient.invalidateQueries({ queryKey: ['activity'] }),
   ])
 }
@@ -1413,6 +1620,7 @@ function invalidateSpotsAndHolds(queryClient, occurrenceId) {
 }
 
 export function invalidateReservationSideEffects(queryClient, { occurrenceId, classId, userId } = {}) {
+  clearOccurrencesCache()
   return Promise.all([
     invalidateSpotsAndHolds(queryClient, occurrenceId),
     queryClient.invalidateQueries({ queryKey: queryKeys.reservations.me() }),
@@ -1426,10 +1634,12 @@ export function invalidateReservationSideEffects(queryClient, { occurrenceId, cl
     queryClient.invalidateQueries({ queryKey: queryKeys.myFinancialState }),
     queryClient.invalidateQueries({ queryKey: queryKeys.myMemberships }),
     queryClient.invalidateQueries({ queryKey: queryKeys.myCreditMovements() }),
+    queryClient.invalidateQueries({ queryKey: ['admin', 'clients', userId, 'memberships'] }),
     queryClient.invalidateQueries({ queryKey: queryKeys.myPayments() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.activity.list() }),
+    queryClient.invalidateQueries({ queryKey: ['reports'] }),
     queryClient.invalidateQueries({ queryKey: ['admin', 'clients'] }),
     userId ? queryClient.invalidateQueries({ queryKey: queryKeys.clients.detail(userId) }) : Promise.resolve(),
     userId ? queryClient.invalidateQueries({ queryKey: queryKeys.adminClientDetail(userId) }) : Promise.resolve(),
@@ -1443,6 +1653,14 @@ export function useCreateSpotHoldMutation() {
     mutationFn: ({ occurrenceId, spotId, spotIds, userId }) => createSpotHoldApi({ occurrenceId, spotId, spotIds, userId }),
     onSuccess: async (_data, variables) => {
       await invalidateSpotsAndHolds(queryClient, variables?.occurrenceId)
+    },
+    onError: async (error, variables) => {
+      if (getMembershipEligibilityErrorMessage(error)) {
+        await invalidateReservationSideEffects(queryClient, {
+          occurrenceId: variables?.occurrenceId,
+          userId: variables?.userId,
+        })
+      }
     },
   })
 }
@@ -1465,13 +1683,47 @@ export function useCreateReservationMutation() {
     onSuccess: async (_data, variables) => {
       await invalidateReservationSideEffects(queryClient, { occurrenceId: variables?.occurrenceId, classId: variables?.claseId, userId: variables?.userId })
     },
+    onError: async (error, variables) => {
+      if (getMembershipEligibilityErrorMessage(error)) {
+        await invalidateReservationSideEffects(queryClient, {
+          occurrenceId: variables?.occurrenceId,
+          classId: variables?.claseId,
+          userId: variables?.userId,
+        })
+      }
+    },
+  })
+}
+
+export function useGrantCourtesyCreditMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ occurrenceId, userId }) => otorgarCreditoCortesiaApi({ occurrenceId, userId }),
+    onSuccess: async (_data, variables) => {
+      if (variables?.userId != null) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.adminClientDetail(variables.userId) })
+      }
+    },
+  })
+}
+
+// Takes back a courtesy credit granted to open the seat map but never used.
+export function useRevokeCourtesyCreditMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ occurrenceId, userId }) => revocarCreditoCortesiaApi({ occurrenceId, userId }),
+    onSuccess: async (_data, variables) => {
+      if (variables?.userId != null) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.adminClientDetail(variables.userId) })
+      }
+    },
   })
 }
 
 export function useCancelReservationMutation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ reservationId }) => cancelarReservaApi(reservationId),
+    mutationFn: ({ reservationId, reason, refundCredit }) => cancelarReservaApi(reservationId, { reason, refundCredit }),
     onSuccess: async (_data, variables) => {
       await invalidateReservationSideEffects(queryClient, { occurrenceId: variables?.occurrenceId, classId: variables?.classId, userId: variables?.userId })
     },
@@ -1481,7 +1733,7 @@ export function useCancelReservationMutation() {
 export function useCancelMultipleReservationsMutation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ reservationIds, userId }) => cancelarReservasMultipleApi({ reservationIds, userId }),
+    mutationFn: ({ reservationIds, userId, reason, refundCredit }) => cancelarReservasMultipleApi({ reservationIds, userId, reason, refundCredit }),
     onSuccess: async (_data, variables) => {
       await invalidateReservationSideEffects(queryClient, { occurrenceId: variables?.occurrenceId, classId: variables?.classId, userId: variables?.userId })
     },

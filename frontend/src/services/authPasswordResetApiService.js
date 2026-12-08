@@ -11,3 +11,11 @@ export async function confirmPasswordResetApi({ token, newPassword }) {
     new_password: String(newPassword ?? ''),
   })
 }
+
+/** Cambia la contrasena del usuario actual. Devuelve tokens nuevos para este dispositivo. */
+export async function changePasswordApi({ currentPassword, newPassword }) {
+  return httpPost(ENDPOINTS.changePassword, {
+    current_password: String(currentPassword ?? ''),
+    new_password: String(newPassword ?? ''),
+  })
+}

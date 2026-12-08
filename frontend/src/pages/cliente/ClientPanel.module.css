@@ -20,7 +20,8 @@
   --success:    #3D9970;
   --danger:     #C0392B;
   --warning:    #C67C2A;
-  --font-display: 'Cormorant Garamond', serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
   --font-body:    'DM Sans', sans-serif;
   --font-mono:    'DM Mono', monospace;
   --sidebar-w:  260px;
@@ -85,10 +86,10 @@
 }
 
 .brandName {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-size: 26px;
   font-style: italic;
-  font-weight: 300;
+  font-weight: 400;
   color: #fff;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -151,15 +152,17 @@
 }
 
 .navIcon {
-  width: 17px; height: 17px;
+  width: 28px; height: 28px;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
-  color: rgba(255,255,255,0.4);
-  transition: color 0.2s;
+  border-radius: 8px;
+  color: var(--nav-icon-color, rgba(255,255,255,0.4));
+  background: color-mix(in srgb, var(--nav-icon-color, #fff) 14%, transparent);
+  transition: color 0.2s, background 0.2s;
 }
 
-.navLink.active .navIcon { color: var(--rose-light); }
-.navLink:hover .navIcon  { color: rgba(255,255,255,0.7); }
+.navLink { min-height: 44px; }
+.navLink.active .navIcon { color: #fff; background: color-mix(in srgb, var(--nav-icon-color, #fff) 40%, transparent); }
 
 .navBadge {
   margin-left: auto;
@@ -221,6 +224,7 @@
   margin-left: var(--sidebar-w);
   flex: 1;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -245,9 +249,10 @@
 .topbarTitle {
   font-family: var(--font-display);
   font-size: 20px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: var(--ink);
+  letter-spacing: -0.01em;
 }
 
 .topbarSub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
@@ -279,12 +284,13 @@
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
   font-size: 17px;
-  font-style: italic;
+  font-style: normal;
   color: #fff;
   font-weight: 600;
   border: 2px solid var(--white);
   box-shadow: var(--shadow);
   flex-shrink: 0;
+  letter-spacing: -0.01em;
 }
 
 /* ── CONTENT ───────────────────────────────────────────────────────────────── */
@@ -339,11 +345,12 @@
 .heroGreeting {
   font-family: var(--font-display);
   font-size: 40px;
-  font-style: italic;
-  font-weight: 300;
+  font-style: normal;
+  font-weight: 600;
   color: #fff;
   line-height: 1.1;
   margin-bottom: 6px;
+  letter-spacing: -0.01em;
 }
 
 .heroSub { font-size: 13px; color: rgba(255,255,255,0.65); margin-bottom: 20px; }
@@ -426,6 +433,7 @@
   font-weight: 600;
   color: #fff;
   line-height: 1;
+  letter-spacing: -0.01em;
 }
 
 .ringLabel { font-size: 11px; color: rgba(255,255,255,0.55); margin-top: 4px; text-align: center; max-width: 80px; }
@@ -487,10 +495,13 @@
 
 .statValue {
   font-family: var(--font-display);
-  font-size: 34px;
+  font-size: clamp(22px, 2.4vw + 8px, 34px);
   font-weight: 600;
   color: var(--ink);
-  line-height: 1;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  letter-spacing: -0.01em;
 }
 
 .statSub { font-size: 11px; color: var(--muted); margin-top: 5px; }
@@ -569,7 +580,38 @@
 .btnCancelSm:hover { background: rgba(192,57,43,0.07); color: var(--danger); border-color: rgba(192,57,43,0.2); }
 
 /* ── GRIDS ─────────────────────────────────────────────────────────────────── */
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; margin-bottom: 24px; }
+.grid2 > * { min-width: 0; }
+
+/* Etiqueta y acciones del encabezado de bienvenida */
+.heroTag {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.heroSinClase { margin: 0 0 16px; font-size: 13px; color: rgba(255,255,255,0.8); }
+.heroAcciones { display: flex; flex-wrap: wrap; gap: 10px; }
+.heroAcciones .btnHero { min-height: 44px; }
+.btnHeroGhost {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 20px;
+  border-radius: 999px; border: 1.5px solid rgba(255,255,255,0.45);
+  background: transparent; color: #fff;
+  font-family: var(--font-body); font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background 0.2s;
+}
+.btnHeroGhost:hover { background: rgba(255,255,255,0.12); }
+.btnHeroGhost:focus-visible, .heroAcciones .btnHero:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .heroAcciones > button { flex: 1 1 100%; }
+}
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 
 /* ── CARD ──────────────────────────────────────────────────────────────────── */
@@ -595,9 +637,10 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 19px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: var(--ink);
+  letter-spacing: -0.01em;
 }
 
 .cardSubtitle { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
@@ -764,10 +807,11 @@
 .planName {
   font-family: var(--font-display);
   font-size: 26px;
-  font-style: italic;
-  font-weight: 300;
+  font-style: normal;
+  font-weight: 600;
   color: #fff;
   margin-bottom: 16px;
+  letter-spacing: -0.01em;
 }
 
 .planClassesRow { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 12px; }
@@ -778,6 +822,7 @@
   font-weight: 600;
   color: #fff;
   line-height: 1;
+  letter-spacing: -0.01em;
 }
 
 .planClassesSub { font-size: 13px; color: rgba(255,255,255,0.6); padding-bottom: 7px; }
@@ -831,10 +876,11 @@
 .pricingName {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: var(--ink);
   margin-bottom: 6px;
+  letter-spacing: -0.01em;
 }
 
 .pricingCard.featured .pricingName { color: #fff; }
@@ -849,6 +895,7 @@
   color: var(--wine);
   line-height: 1;
   margin-bottom: 4px;
+  letter-spacing: -0.01em;
 }
 
 .pricingCard.featured .pricingPrice { color: #fff; }
@@ -957,19 +1004,21 @@
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
   font-size: 36px;
-  font-style: italic;
+  font-style: normal;
   font-weight: 600;
   color: #fff;
   box-shadow: 0 8px 24px rgba(123,30,43,0.25);
   margin-bottom: 12px;
+  letter-spacing: -0.01em;
 }
 
 .profileNameDisplay {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: var(--ink);
+  letter-spacing: -0.01em;
 }
 
 .profilePlanTag {
@@ -1037,6 +1086,7 @@
   font-size: 22px;
   font-weight: 600;
   color: var(--wine);
+  letter-spacing: -0.01em;
 }
 
 .miniStatLabel { font-size: 11px; color: var(--muted); }
@@ -1067,7 +1117,7 @@
 /* ── EMPTY STATE ───────────────────────────────────────────────────────────── */
 .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
 .emptyIcon { font-size: 36px; margin-bottom: 10px; opacity: 0.5; }
-.emptyText { font-family: var(--font-display); font-size: 18px; font-style: italic; color: var(--ink-3); }
+.emptyText { font-family: var(--font-display); font-size: 18px; font-style: normal; color: var(--ink-3); font-weight: 600; letter-spacing: -0.01em; }
 
 /* ── MIS CLASES SECTION ────────────────────────────────────────────────────── */
 .clasesTopRow {
@@ -1211,7 +1261,7 @@
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
   font-size: 16px;
-  font-style: italic;
+  font-style: normal;
   font-weight: 600;
   letter-spacing: 0.03em;
   box-shadow: 0 4px 12px rgba(123,30,43,0.25);
@@ -1247,6 +1297,27 @@
   flex-shrink: 0;
 }
 
+/* ── SKELETON LOADING ──────────────────────────────────────────────────────── */
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.skeletonCard {
+  height: 90px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #ede5df 25%, #f5ede8 50%, #ede5df 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonShimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 /* ── EMPTY DAY STATE ───────────────────────────────────────────────────────── */
 .emptyDay {
   text-align: center;
@@ -1261,10 +1332,11 @@
 .emptyDayTitle {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: var(--ink);
   margin-bottom: 6px;
+  letter-spacing: -0.01em;
 }
 
 .emptyDaySub { font-size: 13px; color: var(--muted); }
@@ -1512,8 +1584,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
     margin-right: 10px;
     border: 1px solid var(--cream-2);
     border-radius: 10px;
@@ -1543,7 +1615,10 @@
     text-overflow: ellipsis;
   }
 
-  .statsGrid,
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .grid2,
   .grid3 {
     grid-template-columns: 1fr;
@@ -1583,7 +1658,7 @@
   }
 
   .content {
-    padding: 16px;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 24px));
   }
 
   .heroCard {
@@ -1661,3 +1736,51 @@
     width: 100%;
   }
 }
+
+@media (max-width: 480px) {
+  .content {
+    padding: 16px 12px calc(16px + env(safe-area-inset-bottom, 24px));
+  }
+
+  .heroCard {
+    padding: 18px 14px;
+  }
+
+  .pubCard {
+    grid-template-columns: 48px 1fr;
+  }
+
+  .pubAvatarWrap {
+    padding: 12px 6px 12px 10px;
+  }
+
+  .pubAvatar {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* ── PAGOS ─────────────────────────────────────────────────────────────────── */
+.tituloSeccion {
+  margin: 28px 0 14px;
+  font-family: var(--font-display);
+  font-size: clamp(24px, 3vw, 30px);
+  font-style: normal;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.vacioBonito {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 16px;
+  border: 1.5px dashed var(--cream-2);
+  border-radius: var(--r-sm);
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.vacioBonito svg { color: var(--rose); }
+

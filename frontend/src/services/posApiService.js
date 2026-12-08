@@ -4,6 +4,7 @@ import { normalizePaginatedResponse } from '@/adapters/paginationAdapter'
 import {
   mapBackendProductToFrontend,
   mapBackendSaleToFrontend,
+  mapBackendStockChangeToFrontend,
   resolvePublicTicketImageUrl,
 } from '@/adapters/posAdapter'
 import {
@@ -93,6 +94,22 @@ export async function deleteProductApi(productId) {
   return response ?? { success: true, id: productId }
 }
 
+export async function restockProductApi(productId, { quantity, reason } = {}) {
+  if (!ENDPOINTS.productoRestockById) {
+    throw new Error('POS_PRODUCTS_ENDPOINT_MISSING')
+  }
+  const payload = { quantity: Number(quantity), reason: reason?.trim() || null }
+  return mapBackendStockChangeToFrontend(await httpPost(ENDPOINTS.productoRestockById(productId), payload))
+}
+
+export async function adjustProductStockApi(productId, { newStock, reason } = {}) {
+  if (!ENDPOINTS.productoAdjustStockById) {
+    throw new Error('POS_PRODUCTS_ENDPOINT_MISSING')
+  }
+  const payload = { new_stock: Number(newStock), reason: reason?.trim() || null }
+  return mapBackendStockChangeToFrontend(await httpPost(ENDPOINTS.productoAdjustStockById(productId), payload))
+}
+
 export async function createSaleApi(form = {}) {
   if (!ENDPOINTS.ventas) {
     throw new Error('POS_SALES_ENDPOINT_MISSING')
@@ -137,11 +154,44 @@ export async function getSalesApi({
   }
 }
 
+export async function getAllSalesForReportApi({ from, to } = {}) {
+  const PAGE_SIZE = 100
+  const first = await httpGet(ENDPOINTS.ventasPaginated({ page: 1, pageSize: PAGE_SIZE, from, to }))
+  const firstNorm = normalizePaginatedResponse(first, mapBackendSaleToFrontend)
+  const total = firstNorm.total ?? 0
+  const totalPages = Math.ceil(total / PAGE_SIZE)
+
+  if (totalPages <= 1) return firstNorm
+
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) =>
+      httpGet(ENDPOINTS.ventasPaginated({ page: i + 2, pageSize: PAGE_SIZE, from, to }))
+        .then((p) => normalizePaginatedResponse(p, mapBackendSaleToFrontend).items)
+    )
+  )
+  return { ...firstNorm, items: [...firstNorm.items, ...rest.flat()] }
+}
+
 export async function getSaleByIdApi(saleId) {
   if (!ENDPOINTS.ventaById) {
     throw new Error('POS_SALES_ENDPOINT_MISSING')
   }
   return mapBackendSaleToFrontend(await httpGet(ENDPOINTS.ventaById(saleId)))
+}
+
+export async function voidSaleApi(saleId, reason = '') {
+  if (!ENDPOINTS.ventaAnularById) {
+    throw new Error('POS_SALES_ENDPOINT_MISSING')
+  }
+  const normalizedReason = String(reason ?? '').trim()
+  if (normalizedReason.length < 3) {
+    const error = new Error('El motivo para anular la venta debe tener al menos 3 caracteres.')
+    error.code = 'POS_VOID_REASON_INVALID'
+    throw error
+  }
+  return mapBackendSaleToFrontend(
+    await httpPatch(ENDPOINTS.ventaAnularById(saleId), { reason: normalizedReason })
+  )
 }
 
 export async function getSaleTicketApi(saleId) {

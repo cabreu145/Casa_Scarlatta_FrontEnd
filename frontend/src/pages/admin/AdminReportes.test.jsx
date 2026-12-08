@@ -27,6 +27,7 @@ const apiState = {
         cashClosingsCount: 2,
         paymentMethods: { cashMxn: 4000, cardMxn: 5000, transferMxn: 1000, mercadoPagoMxn: 1500, otherMxn: 0 },
       },
+      itemSummary: [],
     },
     isLoading: false,
     error: null,
@@ -157,15 +158,36 @@ vi.mock('@/hooks/useApiQueries', () => ({
   useDeletePayTableMutation: () => ({ mutateAsync: vi.fn().mockResolvedValue({}) }),
   useTopClassesReportQuery: () => apiState.topClasses,
   useOccupancyByDisciplineReportQuery: () => apiState.occupancy,
+  // Consultas que esta prueba no revisa: sin datos.
+  useInventoryReportQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useInventoryMovementHistoryQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useClientRetentionReportQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useClientPackagePurchaseHistoryQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useAllSalesForReportQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useFinanceRecentSalesQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useSiteConfigurationQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useAllClientsForReportQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useExpensesQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useCashClosingsQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  usePosSalesQuery: () => ({ data: undefined, isLoading: false, error: null }),
+  useAdminClientsQuery: () => ({ data: undefined, isLoading: false, error: null }),
 }))
 
 vi.mock('@/utils/reportExport', () => ({
   buildReportFilename: vi.fn((prefix, from, to, ext) => `${prefix}-${from}_${to}.${ext}`),
   downloadCsvFromRows: vi.fn(),
+  downloadCsvFromBlocks: vi.fn(),
 }))
 
 vi.mock('@/utils/reportePDF', () => ({
   abrirReportePDF: vi.fn(),
+  abrirCortesDetalladoPDF: vi.fn(),
+  abrirVentanaPDF: vi.fn(() => ({})),
+  cerrarVentanaPDF: vi.fn(),
+  MENSAJE_VENTANA_BLOQUEADA: 'bloqueada',
+  abrirInventarioDetalladoPDF: vi.fn(),
+  abrirFinancieroDetalladoPDF: vi.fn(),
+  abrirUsuariosDetalladoPDF: vi.fn(),
 }))
 
 const renderApiSection = async () => {
@@ -187,23 +209,31 @@ describe('AdminReportes API mode', () => {
     render(<ReportesSection inPanel />)
 
     expect(screen.queryByText('Reportes legacy deshabilitados en modo API')).not.toBeInTheDocument()
+    // Pestaña inicial: resumen y descargas.
     expect(screen.getAllByText('Reporte financiero').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Reporte de usuarios').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Reporte de paquetes').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Reporte POS').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Reporte de coaches').length).toBeGreaterThan(0)
+    // La tarjeta de exportación «Pago de coaches» sigue en Reportes; el pago se registra en «Pago al equipo».
     expect(screen.getAllByText('Pago de coaches').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Top clases').length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/Ocupaci.+disciplina/i).length).toBeGreaterThan(0)
-    expect(screen.getByText('Ingresos totales')).toBeInTheDocument()
-    expect(screen.getAllByText('$10,000.00')).toHaveLength(2)
-    expect(screen.getAllByText('Coach Demo').length).toBeGreaterThan(0)
-    expect(screen.getByText('Mensual 12')).toBeInTheDocument()
-    expect(screen.getByText('Hay clases sin tarifa configurada en el tabulador.')).toBeInTheDocument()
-    expect(screen.getByText('Tabulador de pagos por clase')).toBeInTheDocument()
-    expect(screen.getByText('Mercado Pago')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'CSV' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: 'PDF' }).length).toBeGreaterThan(0)
+    // El tabulador ya no vive en Reportes (está en «Pago al equipo»).
+    expect(screen.queryByText('Tabulador de pagos por clase')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Ventas/ }))
+    expect(screen.getByText('Ingresos totales')).toBeInTheDocument()
+    expect(screen.getAllByText('Reporte de paquetes').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Reporte POS').length).toBeGreaterThan(0)
+    expect(screen.getByText('Mensual 12')).toBeInTheDocument()
+    expect(screen.getByText('Mercado Pago')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Clientes/ }))
+    expect(screen.getAllByText('Reporte de usuarios').length).toBeGreaterThan(0)
+    expect(screen.getByText('Historial completo')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Clases y coaches/ }))
+    expect(screen.getAllByText('Reporte de coaches').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Top clases').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Ocupaci.+disciplina/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Coach Demo').length).toBeGreaterThan(0)
   })
 
   test('muestra error controlado si falla finance report', async () => {
@@ -233,8 +263,9 @@ describe('AdminReportes API mode', () => {
 
     render(<ReportesSection inPanel />)
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'CSV' })[0])
-    fireEvent.click(screen.getAllByRole('button', { name: 'PDF' })[0])
+    // Tarjeta «Reporte de paquetes» (tercera): exporta con las filas reales.
+    fireEvent.click(screen.getAllByRole('button', { name: 'CSV' })[2])
+    fireEvent.click(screen.getAllByRole('button', { name: 'PDF' })[2])
 
     expect(downloadCsvFromRows).toHaveBeenCalled()
     expect(abrirReportePDF).toHaveBeenCalled()

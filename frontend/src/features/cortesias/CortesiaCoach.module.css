@@ -1,0 +1,60 @@
+.caja {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  background: rgba(168, 85, 247, 0.06);
+  display: grid;
+  gap: 10px;
+}
+.encabezado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.titulo { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; color: var(--text-primary, #fff); }
+.sub { font-size: 12px; color: var(--muted, rgba(255, 255, 255, 0.6)); margin-top: 2px; }
+.aviso { font-size: 12px; color: #fbbf24; }
+
+.boton, .botonSecundario {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+.boton { border: 1px solid #a855f7; background: #7e3fbf; color: #fff; }
+.boton:disabled { opacity: 0.45; cursor: not-allowed; }
+.botonSecundario { border: 1px solid rgba(255, 255, 255, 0.15); background: transparent; color: var(--text-primary, #fff); }
+
+.form { display: grid; gap: 8px; }
+.label { font-size: 12px; font-weight: 600; color: var(--text-primary, #fff); }
+.input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-primary, #fff);
+  font-size: 15px;
+  font-family: var(--font-body);
+}
+.lista { display: grid; gap: 4px; max-height: min(240px, 40vh); overflow-y: auto; }
+.opcion {
+  min-height: 44px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary, #fff);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+.opcion strong { overflow-wrap: anywhere; }
+.opcion span { font-size: 12px; color: var(--muted, rgba(255, 255, 255, 0.6)); white-space: nowrap; }
+.opcionActiva { border-color: #a855f7; background: rgba(168, 85, 247, 0.18); }
+.vacio, .ayuda { font-size: 12px; color: var(--muted, rgba(255, 255, 255, 0.6)); padding: 4px 2px; }
+.acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -13,9 +13,9 @@
 }
 
 .introTitle {
-  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-family: 'Playfair Display', Georgia, serif;
   font-style: normal;
-  font-weight: 300;
+  font-weight: 400;
   font-size: clamp(32px, 4.5vw, 62px);
   line-height: 1.08;
   color: var(--brand-wine);
@@ -150,6 +150,36 @@
 .card:hover .hoverCta {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (max-width: 375px) {
+  .cardsRow {
+    padding: 0 12px 48px;
+    gap: 16px;
+  }
+
+  .card {
+    min-height: 320px;
+  }
+
+  .cardLogo {
+    height: 180px;
+  }
+
+  .cardContent {
+    padding-left: var(--space-lg);
+  }
+}
+
+@media (max-width: 900px) {
+  .cardsRow {
+    gap: 16px;
+    padding: 0 20px 64px;
+  }
+
+  .card {
+    min-height: 440px;
+  }
 }
 
 @media (max-width: 768px) {

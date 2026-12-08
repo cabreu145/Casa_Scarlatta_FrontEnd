@@ -590,8 +590,716 @@ function construirHTML({ tipo, titulo, datos, periodo, landscape = false, siteIn
 /**
  * Abre el reporte en una nueva pestaña lista para imprimir / guardar como PDF.
  */
-export function abrirReportePDF({ tipo, titulo, datos, periodo = '', landscape = false, siteInfo = {} }) {
+export const MENSAJE_VENTANA_BLOQUEADA = 'El navegador bloqueó la ventana del PDF. Permite las ventanas emergentes para este sitio y vuelve a intentarlo.'
+
+/**
+ * Abre la ventana del PDF dentro del clic (antes de cualquier await) para que el navegador no la bloquee,
+ * con un esqueleto de carga. Devuelve null si el navegador la bloqueó.
+ */
+export function abrirVentanaPDF(titulo = 'Preparando PDF…') {
+  const win = window.open('', '_blank')
+  if (!win) return null
+  try {
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${escPdf(titulo)}</title>
+<style>body{font-family:system-ui,sans-serif;background:#FDFAF8;color:#7A5C58;margin:0;padding:32px}
+.sk{background:linear-gradient(90deg,#F5EDE8 25%,#EADCD3 50%,#F5EDE8 75%);background-size:200% 100%;animation:s 1.2s infinite;border-radius:8px;margin-bottom:14px}
+@keyframes s{0%{background-position:200% 0}100%{background-position:-200% 0}}</style></head>
+<body><p style="font-size:14px">Preparando tu PDF…</p><div class="sk" style="height:56px"></div><div class="sk" style="height:120px"></div><div class="sk" style="height:220px"></div></body></html>`)
+    win.document.close()
+  } catch { /* la ventana sigue abierta aunque no se pueda pintar el esqueleto */ }
+  return win
+}
+
+/** Cierra la ventana del PDF si algo falló antes de llenarla. */
+export function cerrarVentanaPDF(win) {
+  try { if (win && !win.closed) win.close() } catch { /* nada */ }
+}
+
+function escribirEnVentana(html, ventana) {
+  const win = ventana && !ventana.closed ? ventana : window.open('', '_blank')
+  if (!win) {
+    alert(MENSAJE_VENTANA_BLOQUEADA)
+    return false
+  }
+  win.document.open()
+  win.document.write(html)
+  win.document.close()
+  return true
+}
+
+export function abrirReportePDF({ tipo, titulo, datos, periodo = '', landscape = false, siteInfo = {}, ventana = null }) {
   const html = construirHTML({ tipo, titulo, datos, periodo, landscape, siteInfo })
+  return escribirEnVentana(html, ventana)
+}
+
+function escPdf(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+}
+
+export function fmtMoneySigno(v) {
+  const n = Math.round(Number(v ?? 0) * 100) / 100
+  const abs = Math.abs(Number.isFinite(n) ? n : 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return n < 0 ? `−$${abs}` : `$${abs}`
+}
+
+function fmtMoney(v) {
+  const n = Number(v ?? 0)
+  return '$' + (Number.isFinite(n) ? n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00')
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return '—'
+  try {
+    return new Date(iso).toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  } catch { return iso }
+}
+
+function metodoPago(m) {
+  const map = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', mercado_pago: 'Mercado Pago', mercadopago: 'Mercado Pago', other: 'Otro' }
+  return map[(m || '').toLowerCase()] || m || '—'
+}
+
+function productosVenta(sale) {
+  const items = Array.isArray(sale.items) ? sale.items : []
+  if (!items.length) return '—'
+  return items.map((i) => {
+    const nombre = i.name || i.nombre || i.displayName || 'Producto'
+    const cantidad = i.quantity ?? i.qty ?? 1
+    return cantidad > 1 ? `${nombre} (x${cantidad})` : nombre
+  }).join(', ')
+}
+
+function cantidadVenta(sale) {
+  const items = Array.isArray(sale.items) ? sale.items : []
+  if (!items.length) return '—'
+  return items.reduce((sum, i) => sum + Number(i.quantity ?? i.qty ?? 1), 0)
+}
+
+function buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo = {} }) {
+  const nombre  = siteInfo.nombre || siteInfo.nombreEstudio || 'Casa Scarlatta'
+  const fechaHoy = hoy()
+
+  const totalIngresos = cortes.reduce((a, c) => a + Number(c.totalMxn ?? 0), 0)
+  const totalGastos   = cortes.reduce((a, c) => a + Number(c.expensesTotalMxn ?? 0), 0)
+  const totalUtilidad = cortes.reduce((a, c) => a + Number(c.netTotalMxn ?? 0), 0)
+
+  const statsHTML = [
+    { v: cortes.length, l: 'Cortes realizados' },
+    { v: fmtMoney(totalIngresos), l: 'Total ingresos' },
+    { v: fmtMoney(totalGastos),   l: 'Total gastos' },
+    { v: fmtMoney(totalUtilidad), l: 'Utilidad del turno' },
+  ].map(s => `<div class="stat-card"><div class="stat-value">${s.v}</div><div class="stat-label">${s.l}</div></div>`).join('')
+
+  const cortesHTML = cortes.map((c) => {
+    const diff    = c.cashDifferenceMxn
+    const counted = c.countedCashMxn
+    let saludColor = '#22c55e'; let saludTxt = 'Cuadrado'
+    if (counted === null || counted === undefined) { saludColor = '#d97706'; saludTxt = 'Sin contar' }
+    else if (diff < 0) { saludColor = '#dc2626'; saludTxt = `Diferencia ${fmtMoney(Math.abs(diff))}` }
+    else if (diff > 0) { saludTxt = `Sobrante ${fmtMoney(diff)}` }
+
+    const apertura = [
+      ['Fondo inicial', fmtMoney(c.openingCashMxn)],
+      c.openedAt ? ['Hora apertura', fmtDateTime(c.openedAt)] : null,
+    ].filter(Boolean).map(([l, v]) => `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:600;text-align:right">${v}</td></tr>`).join('')
+
+    const cierre = c.closedAt ? [
+      ['Hora cierre', fmtDateTime(c.closedAt)],
+      c.createdByName ? ['Cerró', c.createdByName] : null,
+    ].filter(Boolean).map(([l, v]) => `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:600;text-align:right">${v}</td></tr>`).join('') : ''
+
+    const dineroFisico   = Number(c.cashTotalMxn ?? 0)
+    const dineroBancario = Number(c.cardTotalMxn ?? 0) + Number(c.transferTotalMxn ?? 0) + Number(c.otherTotalMxn ?? 0)
+
+    const desglose = [
+      { l: 'Total ventas',            v: fmtMoney(c.totalMxn),           bold: true,  color: '#2C1810' },
+      { l: 'Dinero físico (efectivo)',v: fmtMoney(dineroFisico),          color: '#1D4ED8' },
+      { l: 'Dinero bancario',         v: fmtMoney(dineroBancario),        color: '#1D4ED8' },
+      { l: 'Gastos',                  v: '−' + fmtMoney(c.expensesTotalMxn), color: '#DC2626' },
+      { l: 'Utilidad del turno',      v: fmtMoney(c.netTotalMxn),         bold: true,  color: '#15803D' },
+    ].map(({ l, v, bold, color }) =>
+      `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:${bold ? 700 : 500};color:${color || '#2C1810'};text-align:right">${v}</td></tr>`
+    ).join('')
+
+    const entrega = [
+      { l: 'Efectivo a entregar',      v: fmtMoney(dineroFisico) },
+      { l: 'Tarjetas / Transferencia', v: fmtMoney(dineroBancario) },
+      { l: 'Total corte',              v: fmtMoney(c.totalMxn), bold: true },
+    ].map(({ l, v, bold }) =>
+      `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:${bold ? 700 : 500};text-align:right${bold ? ';color:#7B1E22' : ''}">${v}</td></tr>`
+    ).join('')
+
+    const conteo = (counted !== null && counted !== undefined) ? [
+      Number(c.cashEntriesMxn ?? 0) > 0 ? { l: 'Entradas de efectivo', v: '+' + fmtMoney(c.cashEntriesMxn) } : null,
+      Number(c.cashWithdrawalsMxn ?? 0) > 0 ? { l: 'Retiros de efectivo', v: '−' + fmtMoney(c.cashWithdrawalsMxn) } : null,
+      { l: 'Efectivo esperado', v: fmtMoney(c.expectedCashMxn) },
+      { l: 'Efectivo contado',  v: fmtMoney(counted) },
+      { l: 'Diferencia',        v: fmtMoney(diff), color: diff >= 0 ? '#15803D' : '#DC2626', bold: true },
+    ].filter(Boolean).map(({ l, v, color, bold }) =>
+      `<tr><td style="color:#7A5C58;font-size:10px">${l}</td><td style="font-weight:${bold ? 700 : 500};color:${color || '#2C1810'};text-align:right">${v}</td></tr>`
+    ).join('') : ''
+
+    const salesHTML = (c.sales?.length > 0) ? `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Ventas incluidas (${c.sales.length})</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+          <thead><tr style="background:#7B1E22">
+            ${['Folio','Cliente','Producto','Cantidad','Método','Subtotal','IVA','Total','Fecha'].map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${c.sales.map((s, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${[s.folio, s.customerName || s.customerEmail || 'Mostrador (sin cliente)', productosVenta(s), cantidadVenta(s), metodoPago(s.paymentMethod), fmtMoney(s.subtotalMxn), fmtMoney(s.taxMxn), fmtMoney(s.totalMxn), fmtDateTime(s.createdAt)]
+                .map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${v}</td>`).join('')}
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : ''
+
+    const expensesHTML = (c.expenses?.length > 0) ? `
+      <div style="margin-top:12px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Gastos del turno (${c.expenses.length})</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+          <thead><tr style="background:#7B1E22">
+            ${['Categoría','Descripción','Método','Monto'].map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${c.expenses.map((e, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${[e.category || '—', e.description || '—', metodoPago(e.paymentMethod), fmtMoney(e.amountMxn)]
+                .map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${v}</td>`).join('')}
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : ''
+
+    const tablaSimple = (tituloTabla, headers, rows) => `
+      <div style="margin-top:12px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${tituloTabla}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+          <thead><tr style="background:#7B1E22">
+            ${headers.map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${rows.map((r, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${r.map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${escPdf(v)}</td>`).join('')}
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`
+
+    const movimientos = Array.isArray(c.movements) ? c.movements : []
+    const movementsHTML = movimientos.length > 0 ? tablaSimple(
+      `Retiros y entradas de efectivo (${movimientos.length})`,
+      ['Tipo', 'Motivo', 'Monto', 'Registró', 'Fecha', 'Estado'],
+      movimientos.map((m) => [
+        m.movementType === 'entry' ? 'Entrada' : 'Retiro',
+        m.reason || '—',
+        (m.movementType === 'entry' ? '+' : '−') + fmtMoney(m.amountMxn),
+        m.createdByName || '—',
+        fmtDateTime(m.createdAt),
+        m.isCancelled ? `Cancelado${m.cancelReason ? ': ' + m.cancelReason : ''}` : 'Vigente',
+      ]),
+    ) : ''
+
+    const pagosEnLinea = Array.isArray(c.onlinePayments) ? c.onlinePayments : []
+    const onlineHTML = pagosEnLinea.length > 0 ? tablaSimple(
+      `Pagos en línea del turno (${pagosEnLinea.length}) · ${fmtMoney(c.onlinePaymentsTotalMxn)} · no entran a la caja`,
+      ['Cliente', 'Concepto', 'Monto', 'Fecha'],
+      pagosEnLinea.map((p) => [
+        p.clientName || '—',
+        p.concept || '—',
+        fmtMoney(p.amountMxn),
+        fmtDateTime(p.approvedAt),
+      ]),
+    ) : ''
+
+    return `
+    <div style="border:1px solid #E8D5CB;border-radius:8px;padding:18px 20px;margin-bottom:20px;page-break-inside:avoid;break-inside:avoid">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">
+        <div>
+          <div style="font-family:'DM Serif Display',serif;font-size:16px;color:#7B1E22">${fmtFecha(c.date)}</div>
+          <div style="font-size:10px;color:#7A5C58;margin-top:2px">${c.shiftLabel || 'Día completo'} · ${c.salesCount ?? 0} ventas · ${c.isClosed ? 'Cerrado' : 'Abierto'}</div>
+        </div>
+        <div style="background:${saludColor}18;border:1px solid ${saludColor}44;border-radius:6px;padding:6px 12px;text-align:center">
+          <div style="font-size:11px;font-weight:700;color:${saludColor}">${saludTxt}</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:${c.closedAt ? '1fr 1fr' : '1fr'} 1fr 1fr${conteo ? ' 1fr' : ''};gap:12px">
+        <div style="background:#F5EDE8;border-radius:6px;padding:12px">
+          <div style="font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#7A5C58;margin-bottom:8px">Apertura</div>
+          <table style="width:100%;border-collapse:collapse">${apertura}</table>
+        </div>
+        ${c.closedAt ? `<div style="background:#F5EDE8;border-radius:6px;padding:12px">
+          <div style="font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#7A5C58;margin-bottom:8px">Cierre</div>
+          <table style="width:100%;border-collapse:collapse">${cierre}</table>
+        </div>` : ''}
+        <div style="background:#F5EDE8;border-radius:6px;padding:12px">
+          <div style="font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#7A5C58;margin-bottom:8px">Desglose de ingresos</div>
+          <table style="width:100%;border-collapse:collapse">${desglose}</table>
+        </div>
+        <div style="background:#F5EDE8;border-radius:6px;padding:12px">
+          <div style="font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#7A5C58;margin-bottom:8px">Dinero por entregar ⭐</div>
+          <table style="width:100%;border-collapse:collapse">${entrega}</table>
+        </div>
+        ${conteo ? `<div style="background:#F5EDE8;border-radius:6px;padding:12px">
+          <div style="font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#7A5C58;margin-bottom:8px">Conteo de caja</div>
+          <table style="width:100%;border-collapse:collapse">${conteo}</table>
+        </div>` : ''}
+      </div>
+      ${salesHTML}
+      ${expensesHTML}
+      ${movementsHTML}
+      ${onlineHTML}
+    </div>`
+  }).join('')
+
+  const periodoStr = periodo ? ` · Período: <strong>${periodo}</strong>` : ''
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${nombre} — ${titulo}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,400;1,600&family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    ${CSS_VARS}
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'DM Sans', sans-serif; color: var(--dark); background: #F0E9E4; min-height: 100vh; padding: 40px 20px 60px; }
+    .page { background: white; max-width: 900px; margin: 0 auto; padding: 44px 52px; border-radius: 4px; box-shadow: 0 4px 40px rgba(44,24,16,0.15); }
+    ${CSS_SHARED}
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 24px; }
+    @media print {
+      body { background: white; padding: 0; }
+      .page { box-shadow: none; border-radius: 0; padding: 20px 24px; max-width: 100%; }
+      .print-controls { display: none; }
+      @page { size: letter portrait; margin: 10mm 8mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    ${buildHeaderBlock(siteInfo)}
+    <div class="report-meta">
+      <div class="report-meta-icon">🏧</div>
+      <div>
+        <div class="report-title">${titulo}</div>
+        <div class="report-date">Generado el ${fechaHoy}${periodoStr} · ${cortes.length} corte${cortes.length !== 1 ? 's' : ''}</div>
+      </div>
+    </div>
+    <div class="stats-grid">${statsHTML}</div>
+    ${cortesHTML}
+    <div class="footer">
+      <span><strong>${nombre}</strong> Wellness Studio</span>
+      <span>Documento generado automáticamente · ${fechaHoy}</span>
+    </div>
+  </div>
+  <div class="print-controls">
+    <button class="btn-print" onclick="window.print()">🖨&nbsp; Guardar como PDF</button>
+    <button class="btn-close" onclick="window.close()">Cerrar</button>
+  </div>
+</body>
+</html>`
+}
+
+export function abrirCortesDetalladoPDF({ titulo, cortes, periodo = '', siteInfo = {}, ventana = null }) {
+  const html = buildCortesDetalladoHTML({ titulo, cortes, periodo, siteInfo })
+  return escribirEnVentana(html, ventana)
+}
+
+function estatusColor(estatus) {
+  if (estatus === 'Agotado') return '#dc2626'
+  if (estatus === 'Bajo stock') return '#d97706'
+  return '#22c55e'
+}
+
+function buildInventoryTable(titulo, rows, { mode = 'full' } = {}) {
+  if (!rows?.length) {
+    return `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${titulo} (0)</div>
+        <div style="font-size:10.5px;color:#9C7A74;padding:10px 0">Sin registros.</div>
+      </div>`
+  }
+  if (mode === 'simple') {
+    return `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${titulo} (${rows.length})</div>
+        <div style="font-size:9.5px;color:#2C1810;line-height:1.9">
+          ${rows.map(r => `<div>${r.name} <span style="color:#9C7A74">— ${r.sku}</span></div>`).join('')}
+        </div>
+      </div>`
+  }
+  const headers = mode === 'topSold'
+    ? ['SKU', 'Producto', 'Vendidos']
+    : ['SKU', 'Producto', 'Stock inicial', 'Reabastecido', 'Ajustes', 'Vendidos', 'Stock actual', 'Stock mínimo', 'Estatus']
+  return `
+    <div style="margin-top:14px">
+      <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${titulo} (${rows.length})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+        <thead><tr style="background:#7B1E22">
+          ${headers.map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${rows.map((r, i) => {
+            const cells = mode === 'topSold'
+              ? [r.sku, r.name, r.vendidos]
+              : [r.sku, r.name, r.stockInicial, r.entradas, r.ajustes, r.vendidos, r.stockActual, r.stockMinimo]
+            return `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${cells.map(v => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${v}</td>`).join('')}
+              ${mode !== 'topSold' ? `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;font-weight:700;color:${estatusColor(r.estatus)}">${r.estatus}</td>` : ''}
+            </tr>`
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`
+}
+
+function buildInventarioDetalladoHTML({ titulo, reporte, periodo, siteInfo = {} }) {
+  const nombre = siteInfo.nombre || siteInfo.nombreEstudio || 'Casa Scarlatta'
+  const fechaHoy = hoy()
+  const s = reporte.summary || {}
+
+  const statsHTML = [
+    { v: s.activeProducts ?? 0, l: 'Productos activos' },
+    { v: s.productsWithEntries ?? 0, l: 'Con entradas en el periodo' },
+    { v: s.unitsSold ?? 0, l: 'Unidades vendidas' },
+    { v: s.currentStockTotal ?? 0, l: 'Existencia actual total' },
+  ].map(x => `<div class="stat-card"><div class="stat-value">${x.v}</div><div class="stat-label">${x.l}</div></div>`).join('')
+
+  const warningHTML = reporte.reliabilityWarning
+    ? `<div style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:10.5px;color:#92400E">⚠️ ${reporte.reliabilityWarning}</div>`
+    : ''
+
+  const periodoStr = periodo ? ` · Período: <strong>${periodo}</strong>` : ''
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${nombre} — ${titulo}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,400;1,600&family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    ${CSS_VARS}
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'DM Sans', sans-serif; color: var(--dark); background: #F0E9E4; min-height: 100vh; padding: 40px 20px 60px; }
+    .page { background: white; max-width: 900px; margin: 0 auto; padding: 44px 52px; border-radius: 4px; box-shadow: 0 4px 40px rgba(44,24,16,0.15); }
+    ${CSS_SHARED}
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    @media print {
+      body { background: white; padding: 0; }
+      .page { box-shadow: none; border-radius: 0; padding: 20px 24px; max-width: 100%; }
+      .print-controls { display: none; }
+      @page { size: letter portrait; margin: 10mm 8mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    ${buildHeaderBlock(siteInfo)}
+    <div class="report-meta">
+      <div class="report-meta-icon">📦</div>
+      <div>
+        <div class="report-title">${titulo}</div>
+        <div class="report-date">Generado el ${fechaHoy}${periodoStr}</div>
+      </div>
+    </div>
+    <div class="stats-grid">${statsHTML}</div>
+    ${warningHTML}
+    ${buildInventoryTable('Detalle por producto', reporte.detail)}
+    ${buildInventoryTable('Agotados actualmente', reporte.outOfStock)}
+    ${buildInventoryTable('Top 5 más vendidos', reporte.topSold, { mode: 'topSold' })}
+    ${buildInventoryTable('Sin movimiento en el periodo', reporte.noMovement, { mode: 'simple' })}
+    <div class="footer">
+      <span><strong>${nombre}</strong> Wellness Studio</span>
+      <span>Documento generado automáticamente · ${fechaHoy}</span>
+    </div>
+  </div>
+  <div class="print-controls">
+    <button class="btn-print" onclick="window.print()">🖨&nbsp; Guardar como PDF</button>
+    <button class="btn-close" onclick="window.close()">Cerrar</button>
+  </div>
+</body>
+</html>`
+}
+
+function buildFinancialResumenTable(itemSummary) {
+  if (!itemSummary?.length) {
+    return `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Resumen por producto / paquete (0)</div>
+        <div style="font-size:10.5px;color:#9C7A74;padding:10px 0">Sin datos para este rango.</div>
+      </div>`
+  }
+  const totalCantidad = itemSummary.reduce((a, r) => a + Number(r.quantity ?? 0), 0)
+  const totalIngresos = itemSummary.reduce((a, r) => a + Number(r.revenueMxn ?? 0), 0)
+  return `
+    <div style="margin-top:14px">
+      <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Resumen por producto / paquete (${itemSummary.length})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+        <thead><tr style="background:#7B1E22">
+          ${['Producto / Paquete', 'Tipo', 'Cantidad', 'Ingresos'].map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${itemSummary.map((r, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+            <td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${r.name}</td>
+            <td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${r.itemType === 'package' ? 'Paquete' : 'Producto'}</td>
+            <td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${r.quantity}</td>
+            <td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#7B1E22;font-weight:600">${fmtMoney(r.revenueMxn)}</td>
+          </tr>`).join('')}
+          <tr style="background:#F5EDE8">
+            <td style="padding:6px 7px;font-weight:700;color:#7B1E22" colspan="2">Total</td>
+            <td style="padding:6px 7px;font-weight:700;color:#7B1E22">${totalCantidad}</td>
+            <td style="padding:6px 7px;font-weight:700;color:#7B1E22">${fmtMoney(totalIngresos)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>`
+}
+
+function buildFinancialDetailTable(rows, summary = {}) {
+  if (!rows?.length) {
+    return `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Detalle de ventas y gastos (0)</div>
+        <div style="font-size:10.5px;color:#9C7A74;padding:10px 0">Sin datos para este rango.</div>
+      </div>`
+  }
+  const cols = ['Fecha', 'Hora', 'Folio', 'Tipo', 'Concepto', 'Producto', 'Método']
+  const ingresos = Number(summary.salesTotalMxn ?? 0)
+  const gastos = Number(summary.expensesTotalMxn ?? 0)
+  const utilidad = Number(summary.netTotalMxn ?? 0)
+  const blanks = '<td></td>'.repeat(cols.length - 1)
+  return `
+    <div style="margin-top:14px">
+      <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">Detalle de ventas y gastos (${rows.length})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+        <thead><tr style="background:#7B1E22">
+          ${[...cols, 'Monto'].map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${rows.map((r, i) => {
+            const esGasto = Number(r.Monto) < 0
+            return `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+              ${cols.map((c) => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${r[c] ?? '—'}</td>`).join('')}
+              <td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;font-weight:700;color:${esGasto ? '#B91C1C' : '#7B1E22'}">${fmtMoney(r.Monto)}</td>
+            </tr>`
+          }).join('')}
+          <tr style="background:#F5EDE8"><td style="padding:6px 7px;font-weight:700;color:#7B1E22;border-top:2px solid #7B1E22">INGRESOS</td>${blanks}<td style="padding:6px 7px;font-weight:700;color:#7B1E22;border-top:2px solid #7B1E22">${fmtMoney(ingresos)}</td></tr>
+          <tr style="background:#F5EDE8"><td style="padding:6px 7px;font-weight:700;color:#B91C1C">GASTOS</td>${blanks}<td style="padding:6px 7px;font-weight:700;color:#B91C1C">−${fmtMoney(gastos)}</td></tr>
+          <tr style="background:#F5EDE8"><td style="padding:6px 7px;font-weight:700;color:#7B1E22;border-top:1px solid #7B1E22">UTILIDAD</td>${blanks}<td style="padding:6px 7px;font-weight:700;color:#7B1E22;border-top:1px solid #7B1E22">${fmtMoney(utilidad)}</td></tr>
+        </tbody>
+      </table>
+    </div>`
+}
+
+function buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, periodo, siteInfo = {} }) {
+  const nombre = siteInfo.nombre || siteInfo.nombreEstudio || 'Casa Scarlatta'
+  const fechaHoy = hoy()
+  const s = finance?.summary || {}
+
+  const statsHTML = [
+    { v: fmtMoney(s.salesTotalMxn), l: 'Ingresos totales' },
+    { v: fmtMoney(s.expensesTotalMxn), l: 'Gastos totales' },
+    { v: fmtMoney(s.netTotalMxn), l: 'Utilidad neta' },
+    { v: fmtMoney(s.averageTicketMxn), l: 'Ticket promedio' },
+  ].map(x => `<div class="stat-card"><div class="stat-value">${x.v}</div><div class="stat-label">${x.l}</div></div>`).join('')
+
+  const periodoStr = periodo ? ` · Período: <strong>${periodo}</strong>` : ''
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${nombre} — ${titulo}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,400;1,600&family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    ${CSS_VARS}
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'DM Sans', sans-serif; color: var(--dark); background: #F0E9E4; min-height: 100vh; padding: 40px 20px 60px; }
+    .page { background: white; max-width: 900px; margin: 0 auto; padding: 44px 52px; border-radius: 4px; box-shadow: 0 4px 40px rgba(44,24,16,0.15); }
+    ${CSS_SHARED}
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .metodos { margin-bottom: 20px; border: 1px solid #E8D5CB; border-radius: 8px; padding: 12px 16px; }
+    .metodos-titulo { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #7A5C58; margin-bottom: 6px; }
+    .metodos table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .metodos td { padding: 5px 0; border-bottom: 1px solid #F0E4DC; }
+    .metodos td:last-child { text-align: right; font-weight: 600; }
+    .metodos tr.total td { border-bottom: none; font-weight: 700; color: #7B1E22; }
+    .section-break { page-break-before: always; break-before: page; }
+    @media print {
+      body { background: white; padding: 0; }
+      .page { box-shadow: none; border-radius: 0; padding: 20px 24px; max-width: 100%; }
+      .print-controls { display: none; }
+      @page { size: letter portrait; margin: 10mm 8mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    ${buildHeaderBlock(siteInfo)}
+    <div class="report-meta">
+      <div class="report-meta-icon">💰</div>
+      <div>
+        <div class="report-title">${titulo}</div>
+        <div class="report-date">Generado el ${fechaHoy}${periodoStr}</div>
+      </div>
+    </div>
+    <div class="stats-grid">${statsHTML}</div>
+    ${buildDesgloseMetodosHTML(s.paymentMethods)}
+    ${buildFinancialResumenTable(finance?.itemSummary)}
+    <div class="section-break"></div>
+    ${buildFinancialDetailTable(transactionRows, s)}
+    <div class="footer">
+      <span><strong>${nombre}</strong> Wellness Studio</span>
+      <span>Documento generado automáticamente · ${fechaHoy}</span>
+    </div>
+  </div>
+  <div class="print-controls">
+    <button class="btn-print" onclick="window.print()">🖨&nbsp; Guardar como PDF</button>
+    <button class="btn-close" onclick="window.close()">Cerrar</button>
+  </div>
+</body>
+</html>`
+}
+
+export function abrirFinancieroDetalladoPDF({ titulo, finance, transactionRows, periodo = '', siteInfo = {}, ventana = null }) {
+  const html = buildFinancieroDetalladoHTML({ titulo, finance, transactionRows, periodo, siteInfo })
+  return escribirEnVentana(html, ventana)
+}
+
+const METODOS_PDF = [
+  ['cashMxn', 'Efectivo'],
+  ['cardMxn', 'Tarjeta'],
+  ['transferMxn', 'Transferencia'],
+  ['mercadoPagoMxn', 'Mercado Pago'],
+  ['otherMxn', 'Otro'],
+]
+
+/** G3: desglose del dinero que entró por método; la suma va al final. Nunca imprime «$-0.00». */
+export function buildDesgloseMetodosHTML(paymentMethods = {}) {
+  const filas = METODOS_PDF
+    .map(([key, label]) => [label, Number(paymentMethods?.[key] ?? 0)])
+    .filter(([, monto]) => Math.abs(monto) >= 0.005)
+  if (!filas.length) return ''
+  const total = filas.reduce((acc, [, monto]) => acc + monto, 0)
+  return `<div class="metodos">
+      <div class="metodos-titulo">Dinero que entró, por método</div>
+      <table>
+        ${filas.map(([label, monto]) => `<tr><td>${label}</td><td>${fmtMoneySigno(monto)}</td></tr>`).join('')}
+        <tr class="total"><td>Total</td><td>${fmtMoneySigno(total)}</td></tr>
+      </table>
+    </div>`
+}
+
+function buildUsersTable(titulo, rows, columns) {
+  if (!rows?.length) {
+    return `
+      <div style="margin-top:14px">
+        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${titulo} (0)</div>
+        <div style="font-size:10.5px;color:#9C7A74;padding:10px 0">Sin registros.</div>
+      </div>`
+  }
+  return `
+    <div style="margin-top:14px">
+      <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#7A5C58;margin-bottom:6px">${titulo} (${rows.length})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px">
+        <thead><tr style="background:#7B1E22">
+          ${columns.map(h => `<th style="padding:5px 7px;color:#fff;text-align:left;font-size:8px;letter-spacing:0.06em;text-transform:uppercase">${h}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${rows.map((r, i) => `<tr style="background:${i % 2 === 0 ? '#fff' : '#FDFAF8'}">
+            ${columns.map((c) => `<td style="padding:5px 7px;border-bottom:1px solid #E8D5CB;color:#2C1810">${r[c] ?? '—'}</td>`).join('')}
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`
+}
+
+function buildUsuariosDetalladoHTML({ titulo, conPaquete, sinPaquete, periodo, siteInfo = {} }) {
+  const nombre = siteInfo.nombre || siteInfo.nombreEstudio || 'Casa Scarlatta'
+  const fechaHoy = hoy()
+  const total = conPaquete.length + sinPaquete.length
+  const tasa = total ? Math.round((conPaquete.length / total) * 100) : 0
+
+  const statsHTML = [
+    { v: total, l: 'Total de clientes' },
+    { v: conPaquete.length, l: 'Con paquete' },
+    { v: sinPaquete.length, l: 'Sin paquete' },
+    { v: tasa + '%', l: 'Tasa de renovación' },
+  ].map(x => `<div class="stat-card"><div class="stat-value">${x.v}</div><div class="stat-label">${x.l}</div></div>`).join('')
+
+  const periodoStr = periodo ? ` · Período: <strong>${periodo}</strong>` : ''
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${nombre} — ${titulo}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,400;1,600&family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    ${CSS_VARS}
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: 'DM Sans', sans-serif; color: var(--dark); background: #F0E9E4; min-height: 100vh; padding: 40px 20px 60px; }
+    .page { background: white; max-width: 900px; margin: 0 auto; padding: 44px 52px; border-radius: 4px; box-shadow: 0 4px 40px rgba(44,24,16,0.15); }
+    ${CSS_SHARED}
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .section-break { page-break-before: always; break-before: page; }
+    @media print {
+      body { background: white; padding: 0; }
+      .page { box-shadow: none; border-radius: 0; padding: 20px 24px; max-width: 100%; }
+      .print-controls { display: none; }
+      @page { size: letter portrait; margin: 10mm 8mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    ${buildHeaderBlock(siteInfo)}
+    <div class="report-meta">
+      <div class="report-meta-icon">👥</div>
+      <div>
+        <div class="report-title">${titulo}</div>
+        <div class="report-date">Generado el ${fechaHoy}${periodoStr}</div>
+      </div>
+    </div>
+    <div class="stats-grid">${statsHTML}</div>
+    ${buildUsersTable('Clientes con paquete', conPaquete, ['Cliente', 'Email', 'Paquete', 'Estado', 'Vencimiento', 'Créditos'])}
+    <div class="section-break"></div>
+    ${buildUsersTable('Clientes sin paquete', sinPaquete, ['Cliente', 'Email', 'Estado', 'Créditos'])}
+    <div class="footer">
+      <span><strong>${nombre}</strong> Wellness Studio</span>
+      <span>Documento generado automáticamente · ${fechaHoy}</span>
+    </div>
+  </div>
+  <div class="print-controls">
+    <button class="btn-print" onclick="window.print()">🖨&nbsp; Guardar como PDF</button>
+    <button class="btn-close" onclick="window.close()">Cerrar</button>
+  </div>
+</body>
+</html>`
+}
+
+export function abrirUsuariosDetalladoPDF({ titulo, conPaquete, sinPaquete, periodo = '', siteInfo = {} }) {
+  const html = buildUsuariosDetalladoHTML({ titulo, conPaquete, sinPaquete, periodo, siteInfo })
+  const win  = window.open('', '_blank')
+  if (!win) {
+    alert('El navegador bloqueó la ventana emergente. Permite pop-ups para este sitio.')
+    return
+  }
+  win.document.write(html)
+  win.document.close()
+}
+
+export function abrirInventarioDetalladoPDF({ titulo, reporte, periodo = '', siteInfo = {} }) {
+  const html = buildInventarioDetalladoHTML({ titulo, reporte, periodo, siteInfo })
   const win  = window.open('', '_blank')
   if (!win) {
     alert('El navegador bloqueó la ventana emergente. Permite pop-ups para este sitio.')

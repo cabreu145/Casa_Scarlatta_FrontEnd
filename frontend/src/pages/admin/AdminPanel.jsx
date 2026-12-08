@@ -1,17 +1,25 @@
 ﻿import { useCallback, useState, useRef, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import PasswordInput from '@/components/ui/PasswordInput'
+import CreditMovementsGroupedList from '@/components/financial/CreditMovementsGroupedList'
+import WaitlistModal from '@/components/shared/WaitlistModal'
 import DashboardSection from './sections/DashboardSection'
 import CoachesSection from './sections/CoachesSection'
 import ClasesSection from './sections/ClasesSection'
+import SeatMapViewer from '@/features/clases/SeatMapViewer'
 import PaquetesSection from './sections/PaquetesSection'
+import PromocionesSection from './sections/PromocionesSection'
 import PuntoDeVentaSection from './sections/PuntoDeVentaSection'
+import InventarioSection from '@/features/inventario/InventarioSection'
 import PosEntityModal from './components/PosEntityModal'
 import UsuariosSection from './sections/UsuariosSection'
 import CortesSection from './sections/CortesSection'
 import GastosSection from './sections/GastosSection'
 import ActividadSection from './sections/ActividadSection'
 import ConfiguracionSection from './sections/ConfiguracionSection'
+import PagoEquipoSection from '@/features/equipo/PagoEquipoSection'
+import RecordatoriosSection from '@/features/recordatorios/RecordatoriosSection'
+import RecepcionInicioSection from '@/features/recepcion/RecepcionInicioSection'
 import ModalPago from '../../features/pagos/ModalPago'
 import {
   logReservaCreada, logReservaCancelada, logUsuarioNuevo,
@@ -36,7 +44,7 @@ import { useReservasStore }    from '@/stores/reservasStore'
 import { usePaquetesStore }    from '@/stores/paquetesStore'
 import { useUsuariosStore }    from '@/stores/usuariosStore'
 import { useListaEsperaStore } from '@/stores/listaEsperaStore'
-import { reservarClase as reservarClaseService, cancelarReserva as cancelarReservaService, eliminarClaseConReservas, marcarNoAsistio } from '@/services/reservasService'
+import { reservarClase as reservarClaseService, reservarCortesia as reservarCortesiaService, cancelarReserva as cancelarReservaService, eliminarClaseConReservas, marcarNoAsistio } from '@/services/reservasService'
 import { borrarCoachService } from '@/services/coachesService'
 import { useDisciplinasStore } from '@/stores/disciplinasStore'
 import SeatSelector from '@/features/clases/SeatSelector'
@@ -44,7 +52,7 @@ import EquipmentReservationPanel from '@/features/reservas/EquipmentReservationP
 import { FinanzasSection } from './AdminFinanzas'
 import { ReportesSection } from './AdminReportes'
 import CompartirPaquete from '@/features/paquetes/CompartirPaquete'
-import { createClaseApi, createClassOccurrenceApi, updateClaseApi } from '@/services/clasesApiService'
+import { createClaseApi, createClassOccurrenceApi, patchOccurrenceApi, updateClaseApi } from '@/services/clasesApiService'
 import {
   createCoachApi,
   deleteCoachApi,
@@ -53,7 +61,7 @@ import {
   updateCoachApi,
   updateCoachStatusApi,
 } from '@/services/coachesApiService'
-import { buildClaseApiPayload } from './classApiPayload'
+import { buildClaseApiPayload, validateClaseForm } from './classApiPayload'
 import { getMapCapacityByDiscipline, isMapDiscipline } from '@/utils/classCapacity'
 import { buildCoachApiPayload, validateCoachApiPayload } from './coachApiPayload'
 import { buildPackageApiPayload, validatePackageApiPayload } from './packageApiPayload'
@@ -83,14 +91,22 @@ import { resolvePackagePurchaseErrorMessage } from '@/utils/packagePurchasePolic
 import { queryKeys } from '@/api/queryKeys'
 import {
   useAdminClientDetailQuery,
+  useAdminClientMembershipCreditLedgerQuery,
+  useAdminClientPaymentsQuery,
   useAdminClientsQuery,
   useAdminClientsActiveCountQuery,
   useAdminCoachesActiveCountQuery,
+  useCancelPendingPaymentAdminMutation,
   invalidateClassSideEffects,
+  invalidateReservationSideEffects,
+  useAdjustProductStockMutation,
   useCreateProductMutation,
   useDeleteProductMutation,
+  useGrantCourtesyCreditMutation,
+  useRevokeCourtesyCreditMutation,
   useOccurrenceRosterQuery,
   useProductCategoriesQuery,
+  useRestockProductMutation,
   useUpdateClientMembershipExpirationMutation,
   useUpdateProductMutation,
 } from '@/hooks/useApiQueries'
@@ -157,7 +173,8 @@ function resolveSelectedClassId(value = {}) {
 }
 
 // ── adminLinks export (used by other admin pages) ────────────────────────────
-import { LayoutDashboard, Users, UserCheck, CalendarDays, Package, BarChart2, DollarSign, Menu, X } from 'lucide-react'
+import { LayoutDashboard, Users, UserCheck, CalendarDays, Package, BarChart2, DollarSign, Menu, X, Home, LogOut, ChevronDown } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 export const adminLinks = [
   { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/admin/paquetes',  icon: Package,         label: 'Paquetes'  },
@@ -172,15 +189,20 @@ export const adminLinks = [
 
 // ── Section metadata ─────────────────────────────────────────────────────────
 const SECTIONS = {
+  recepcion: { title: 'Inicio',           sub: 'Caja del día y accesos rápidos'       },
   dashboard: { title: 'Dashboard',        sub: ''                                    },
   coaches:   { title: 'Coaches',          sub: 'Gestión y perfiles del equipo'       },
   clases:    { title: 'Clases',           sub: 'Calendario y gestión de clases'      },
-  paquetes:  { title: 'Paquetes',         sub: 'Gestión y venta de paquetes'         },
-  pos:       { title: 'Punto de Venta',   sub: 'Venta de productos en estudio'       },
+  paquetes:      { title: 'Paquetes',         sub: 'Gestión y venta de paquetes'         },
+  promociones:   { title: 'Promociones',      sub: 'Descuentos y 2x1 por paquete'        },
+  pos:           { title: 'Punto de Venta',   sub: 'Venta de productos en estudio'       },
+  inventario:    { title: 'Inventario',       sub: 'Productos, categorías y stock'       },
   usuarios:  { title: 'Usuarios',         sub: 'Gestión de miembros activos'         },
   finanzas:  { title: 'Finanzas',         sub: 'Resumen financiero del estudio'       },
   gastos:    { title: 'Gastos',           sub: 'Control de gastos operativos'        },
   cortes:    { title: 'Cortes',           sub: 'Corte diario e historial de caja'     },
+  pagoEquipo: { title: 'Pago al equipo',  sub: 'Pagos quincenales a coaches y staff' },
+  recordatorios: { title: 'Recordatorios', sub: 'Mensajes por WhatsApp a clientes'    },
   reportes:  { title: 'Reportes',         sub: 'Descarga y análisis de datos'        },
   actividad:      { title: 'Actividad',      sub: 'Historial de eventos del sistema'    },
   configuracion:  { title: 'Configuración', sub: 'Ajustes del estudio'                 },
@@ -318,7 +340,42 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   // ── Finanzas stores ──────────────────────────────────────────────────────────
   const { transacciones }                                               = useTransaccionesStore()
   const { cortes, ejecutarCorte }                                       = useCortesStore()
-  const { usuario, logout }                                             = useAuthStore()
+  const { usuario }                                                     = useAuthStore()
+  const { logout }                                                      = useAuth()
+
+  // Menú del perfil (arriba a la derecha): «Ir al inicio» y «Cerrar sesión».
+  const [menuPerfilAbierto, setMenuPerfilAbierto] = useState(false)
+  const menuPerfilRef = useRef(null)
+  useEffect(() => {
+    if (!menuPerfilAbierto) return undefined
+    const alClicFuera = (e) => {
+      if (menuPerfilRef.current && !menuPerfilRef.current.contains(e.target)) setMenuPerfilAbierto(false)
+    }
+    const alTeclear = (e) => { if (e.key === 'Escape') setMenuPerfilAbierto(false) }
+    document.addEventListener('mousedown', alClicFuera)
+    document.addEventListener('keydown', alTeclear)
+    return () => {
+      document.removeEventListener('mousedown', alClicFuera)
+      document.removeEventListener('keydown', alTeclear)
+    }
+  }, [menuPerfilAbierto])
+  const ROL_PERFIL = { admin: 'Administrador', cajero_pos: 'Caja', coach: 'Coach', cliente: 'Cliente' }
+  const nombrePerfil = (usuario?.nombre || usuario?.name || usuario?.email || 'Administrador').trim() || 'Administrador'
+  const rolBase = ROL_PERFIL[usuario?.rol] || usuario?.rol || ''
+  // Si el nombre ya es el rol (p. ej. «Administrador»), la segunda línea muestra el estudio para no repetirlo.
+  const rolPerfil = rolBase && rolBase.toLowerCase() !== nombrePerfil.toLowerCase() ? rolBase : 'Casa Scarlatta'
+  const irAlInicio = () => {
+    setMenuPerfilAbierto(false)
+    setIsSidebarOpen(false)
+    navigate('/')
+  }
+  const cerrarSesion = async () => {
+    setMenuPerfilAbierto(false)
+    setIsSidebarOpen(false)
+    await logout()
+    toast.success('Sesión cerrada. ¡Hasta pronto!')
+    navigate('/', { replace: true })
+  }
   const { gastos, registrarGasto, eliminarGasto }                       = useGastosStore()
 
   // ── Finanzas state ───────────────────────────────────────────────────────────
@@ -392,6 +449,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const canReadClassRoster = hasAnyPermission(usuario, ['classes.roster.read', 'classes.roster.manage'])
   const canManageClassRoster = hasPermission(usuario, 'classes.roster.manage')
   const canManageReservations = hasPermission(usuario, 'reservations.manage')
+  const canGrantCourtesy = hasPermission(usuario, 'clients.assign_package')
 
   const denyPermission = useCallback((message = 'No tienes permisos para esta acción.') => {
     toast.error(message)
@@ -420,6 +478,12 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const [prodForm, setProdForm]                 = useState({ nombre: '', categoria: 'Accesorios', categoryId: '', precio: '', stock: '', emoji: '' })
   const [confirmarEliminarProd, setConfirmarEliminarProd] = useState(null)
 
+  // Reabastecer / corregir stock
+  const [restockModal, setRestockModal]         = useState(null) // null | { producto }
+  const [restockForm, setRestockForm]           = useState({ quantity: '', reason: '' })
+  const [adjustStockModal, setAdjustStockModal] = useState(null) // null | { producto }
+  const [adjustStockForm, setAdjustStockForm]   = useState({ newStock: '', reason: '' })
+
   // Coach avatar — crear
   const [coachAvatarPreview, setCoachAvatarPreview] = useState(null)
   const [coachAvatarFile, setCoachAvatarFile] = useState(null)
@@ -441,16 +505,19 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
 
   // Coach form
   const [coachForm, setCoachForm] = useState({ nombre: '', especialidad: '', disciplina: 'Stryde X', email: '', telefono: '', bio: '', estado: 'activo', instagram: '', avatar_url: '', public_profile_enabled: true, password: '' })
-  // Clase form — publicarEn: ISO datetime string o '' (publicar inmediatamente)
-  //              fecha:      YYYY-MM-DD o '' (si vacío → clase recurrente cada semana)
-  const [claseForm, setClaseForm] = useState({ nombre: '', tipo: '', coach: '', dia: 'Lunes', hora: '07:00', duracion: '50', descripcion: '', publicarEn: '', fecha: '' })
+  // Clase form — publicarEn: ISO datetime string o '' (publicar inmediatamente).
+  // Fecha específica es obligatoria para crear la occurrence del calendario.
+  const [claseForm, setClaseForm] = useState({ nombre: '', tipo: '', coach: '', dia: '', hora: '', duracion: '', descripcion: '', publicarEn: '', fecha: '' })
   // Clase — ver alumnos
   const [modalAlumnosClase, setModalAlumnosClase] = useState(null) // clase | null
+  const [modalWaitlistClase, setModalWaitlistClase] = useState(null) // clase | null
   const [alumnoAgregarId,   setAlumnoAgregarId]   = useState('')
   const [enrollSearch, setEnrollSearch] = useState('')
   const [enrollPage,   setEnrollPage]   = useState(1)
   const [enrollDropdownOpen, setEnrollDropdownOpen] = useState(false)
+  const [enrollDropdownPos, setEnrollDropdownPos] = useState({ top: 0, left: 0, width: 0 })
   const enrollDropdownRef = useRef(null)
+  const enrollBtnRef = useRef(null)
   // Lista paginada/buscable de clientes activos para el select de "inscribir alumno",
   // independiente de la paginación/filtros de la tabla de Usuarios.
   const ENROLL_CLIENTS_PAGE_SIZE = 20
@@ -480,6 +547,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [enrollDropdownOpen])
   const [adminSeatSelector, setAdminSeatSelector] = useState(null) // { cls, userId } | null
+  const [adminViewMapClass, setAdminViewMapClass] = useState(null) // { cls, occurrenceId, fecha } | null
   // Saldo/créditos del alumno objetivo al reservar lugar desde el admin
   const adminSeatTargetClientQuery = useAdminClientDetailQuery(adminSeatSelector?.userId, {
     enabled: useApiClients && Boolean(adminSeatSelector?.userId),
@@ -490,8 +558,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const [userSelectMode,     setUserSelectMode]     = useState(false)
   const [userSelectedIds,    setUserSelectedIds]    = useState(new Set())
   // Clase — editar
-  const [modalEditClase,  setModalEditClase]  = useState(null)  // clase | null
-  const [editClaseForm,   setEditClaseForm]   = useState({ nombre: '', tipo: '', coach: '', dia: 'Lunes', hora: '07:00', duracion: '50', descripcion: '', publicarEn: '', fecha: '' })
+  const [modalEditClase,     setModalEditClase]     = useState(null)  // clase | null
+  const [editClaseForm,      setEditClaseForm]      = useState({ nombre: '', tipo: '', coach: '', dia: '', hora: '', duracion: '', descripcion: '', publicarEn: '', fecha: '' })
+  const [editClaseSaving,    setEditClaseSaving]    = useState(false)
+  const [claseSaving,        setClaseSaving]        = useState(false)
   // Paquete form (crear)
   const [paqueteForm, setPaqueteForm] = useState({
     nombre: '',
@@ -533,6 +603,27 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const modalVerUsuarioResolved = useApiClients && apiClientDetailQuery.data
     ? apiClientDetailQuery.data
     : modalVerUsuario
+  const modalVerUsuarioPaymentsQuery = useAdminClientPaymentsQuery({
+    clientId: modalVerUsuario?.id,
+    page: 1,
+    pageSize: 20,
+    enabled: useApiClients && Boolean(modalVerUsuario?.id),
+  })
+  const activeMembershipIdForLedger = apiClientDetailQuery.data?.activeMembership?.membershipId ?? modalVerUsuario?.activeMembership?.membershipId ?? null
+  const [creditLedgerPage, setCreditLedgerPage] = useState(1)
+  const clientCreditLedgerQuery = useAdminClientMembershipCreditLedgerQuery(
+    modalVerUsuario?.id,
+    activeMembershipIdForLedger,
+    {
+      page: creditLedgerPage,
+      pageSize: 20,
+      enabled: useApiClients && Boolean(modalVerUsuario?.id && activeMembershipIdForLedger),
+    }
+  )
+  const cancelPendingPaymentMutation = useCancelPendingPaymentAdminMutation()
+  const grantCourtesyCreditMutation = useGrantCourtesyCreditMutation()
+  const revokeCourtesyCreditMutation = useRevokeCourtesyCreditMutation()
+  const [cancelingPaymentRef, setCancelingPaymentRef] = useState(null)
   const modalAlumnosOccurrenceId = modalAlumnosClase?.occurrenceId ?? modalAlumnosClase?.occurrence_id ?? null
   const occurrenceRosterQuery = useOccurrenceRosterQuery(modalAlumnosOccurrenceId, {
     includeCanceled: false,
@@ -560,6 +651,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   const createProductMutation = useCreateProductMutation()
   const updateProductMutation = useUpdateProductMutation()
   const deleteProductMutation = useDeleteProductMutation()
+  const restockProductMutation = useRestockProductMutation()
+  const adjustProductStockMutation = useAdjustProductStockMutation()
   const updateClientMembershipExpirationMutation = useUpdateClientMembershipExpirationMutation()
   const productCategoriesQuery = useProductCategoriesQuery({
     page: 1,
@@ -567,6 +660,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     status: 'active',
     enabled: useApiPos,
   })
+
+  useEffect(() => {
+    setCreditLedgerPage(1)
+  }, [modalVerUsuario?.id, activeMembershipIdForLedger])
 
   const loadApiCoaches = useCallback(async () => {
     if (!useApiCoaches) return
@@ -660,6 +757,12 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     setAsignarPaqueteForm({ paqueteNombre: client.paquete || '', metodoPago: 'efectivo' })
     setEditNotas(client.notas || '')
     setCederClaseUserId('')
+    setEditClientForm({
+      nombre: client.nombre ?? client.name ?? '',
+      email: client.email ?? '',
+      telefono: client.telefono ?? client.phone ?? '',
+      estado: client.estado ?? client.status ?? (client.activo ? 'active' : 'inactive'),
+    })
     if (!useApiClients) {
       setModalVerUsuario(client)
       return
@@ -686,7 +789,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
   }, [])
 
   const refreshClientDetail = useCallback(async (clientId) => {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.adminClientDetail(clientId) })
+    // Invalidate the whole ['admin', 'clients', ...] prefix so the clients
+    // list (used to re-open this modal later) also picks up the change,
+    // not just the detail query for this modal instance.
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'clients'] })
     return queryClient.fetchQuery({
       queryKey: queryKeys.adminClientDetail(clientId),
       queryFn: () => getClientByIdApi(clientId),
@@ -1326,7 +1432,56 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       setProdModal(null)
       setProdForm({ nombre: '', categoria: 'Accesorios', categoryId: '', precio: '', stock: '', emoji: '' })
     } catch (error) {
-      toast.error(error?.message ?? 'No se pudo guardar el producto')
+      toast.error(error?.message === 'Failed to fetch'
+          ? 'No se pudo conectar con el servidor. Verifica tu conexión.'
+          : (error?.message ?? 'No se pudo guardar el producto')
+      )
+    }
+  }
+
+  async function handleRestockProduct() {
+    const quantity = Number(restockForm.quantity)
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      toast.error('Ingresa una cantidad válida (mayor a 0).')
+      return
+    }
+    try {
+      const result = await restockProductMutation.mutateAsync({
+        id: restockModal.producto.id,
+        quantity,
+        reason: restockForm.reason,
+      })
+      toast.success(`Stock actualizado a ${result.stock} unidades.`)
+      setRestockModal(null)
+      setRestockForm({ quantity: '', reason: '' })
+    } catch (error) {
+      toast.error(error?.message === 'Failed to fetch'
+        ? 'No se pudo conectar con el servidor. Verifica tu conexión.'
+        : (error?.message ?? 'No se pudo reabastecer el producto')
+      )
+    }
+  }
+
+  async function handleAdjustProductStock() {
+    const newStock = Number(adjustStockForm.newStock)
+    if (!Number.isInteger(newStock) || newStock < 0) {
+      toast.error('Ingresa una cantidad válida (0 o mayor).')
+      return
+    }
+    try {
+      const result = await adjustProductStockMutation.mutateAsync({
+        id: adjustStockModal.producto.id,
+        newStock,
+        reason: adjustStockForm.reason,
+      })
+      toast.success(result.changed ? `Stock corregido a ${result.stock} unidades.` : (result.message || 'El stock ya tenía ese valor.'))
+      setAdjustStockModal(null)
+      setAdjustStockForm({ newStock: '', reason: '' })
+    } catch (error) {
+      toast.error(error?.message === 'Failed to fetch'
+        ? 'No se pudo conectar con el servidor. Verifica tu conexión.'
+        : (error?.message ?? 'No se pudo corregir el stock')
+      )
     }
   }
 
@@ -1334,7 +1489,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
     try {
       if (useApiPos) {
         await deleteProductMutation.mutateAsync(confirmarEliminarProd.id)
-        toast.success('Producto inactivado')
+        toast.success('Producto desactivado. Lo encuentras en Inventario › Inactivos.')
       } else {
         eliminarProducto(confirmarEliminarProd.id)
         toast.success('Producto eliminado')
@@ -1509,6 +1664,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         <div className={styles.navSection}>
           <div className={styles.navLabel}>Principal</div>
           {[
+            { id: 'recepcion', icon: '🏠', label: 'Inicio'       },
             { id: 'dashboard', icon: '📊', label: 'Dashboard'    },
             {
               id: 'coaches',
@@ -1518,8 +1674,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 ? String(coachesBadgeQuery.data ?? apiCoachList.length ?? coaches.length)
                 : String(coaches.length),
             },
-            { id: 'clases',    icon: '🗓', label: 'Clases'       },
-            { id: 'paquetes',  icon: '📦', label: 'Paquetes'     },
+            { id: 'clases',       icon: '🗓', label: 'Clases'       },
+            { id: 'paquetes',     icon: '📦', label: 'Paquetes'     },
+            { id: 'inventario',   icon: '🗃️', label: 'Inventario'   },
+            { id: 'promociones',  icon: '🏷', label: 'Promociones'  },
           ].filter(({ id }) => canAccessAdminSection(usuario, id)).map(({ id, icon, label, badge }) => (
             <button
               key={id}
@@ -1537,6 +1695,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           <div className={styles.navLabel}>Operación</div>
           {[
             { id: 'pos',       icon: '🛒', label: 'Punto de Venta' },
+            { id: 'cortes',    icon: '💵', label: 'Cortes de caja' },
+            { id: 'recordatorios', icon: '💬', label: 'Recordatorios' },
             {
               id: 'usuarios',
               icon: '👥',
@@ -1563,7 +1723,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           {[
             { id: 'finanzas',      icon: '💰', label: 'Finanzas'       },
             { id: 'gastos',        icon: '🧾', label: 'Gastos'         },
-            { id: 'cortes',        icon: '🧾', label: 'Cortes'         },
+            { id: 'pagoEquipo',    icon: '🤝', label: 'Pago al equipo' },
             { id: 'reportes',      icon: '📄', label: 'Reportes'       },
             { id: 'actividad',     icon: '📋', label: 'Actividad'      },
             { id: 'configuracion', icon: '⚙️', label: 'Configuración'  },
@@ -1586,7 +1746,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           <button
             className={styles.backBtn}
             style={{ color: '#E8A4AD', borderColor: 'rgba(232,164,173,0.2)', marginTop: 8 }}
-            onClick={() => { logout(); navigate('/login') }}
+            onClick={cerrarSesion}
           >
             Cerrar sesión
           </button>
@@ -1611,17 +1771,54 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             </div>
           </div>
           <div className={styles.topbarRight}>
-            <div className={styles.adminProfile} style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ textAlign: 'right' }}>
-                <div className={styles.adminName}>Administrador</div>
-                <div className={styles.adminRole}>Casa Scarlatta</div>
-              </div>
-              <div className={styles.adminAvatar}>A</div>
+            <div className={styles.perfilMenuWrap} ref={menuPerfilRef}>
+              <button
+                type="button"
+                className={styles.perfilChip}
+                aria-haspopup="menu"
+                aria-expanded={menuPerfilAbierto}
+                aria-label={`Menú de ${nombrePerfil}`}
+                onClick={() => setMenuPerfilAbierto((abierto) => !abierto)}
+              >
+                <span className={styles.perfilTexto}>
+                  <span className={styles.perfilNombre}>{nombrePerfil}</span>
+                  <span className={styles.perfilRol}>{rolPerfil}</span>
+                </span>
+                <span className={styles.perfilAvatar} aria-hidden="true">{nombrePerfil.charAt(0).toUpperCase()}</span>
+                <ChevronDown
+                  size={14}
+                  className={`${styles.perfilFlecha}${menuPerfilAbierto ? ' ' + styles.perfilFlechaAbierta : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {menuPerfilAbierto && (
+                <div className={styles.perfilMenu} role="menu" aria-label="Menú del perfil">
+                  <div className={styles.perfilMenuCabecera}>
+                    <span className={styles.perfilNombre}>{nombrePerfil}</span>
+                    <span className={styles.perfilRol}>{usuario?.email || rolPerfil}</span>
+                  </div>
+                  <button type="button" role="menuitem" className={styles.perfilMenuItem} onClick={irAlInicio}>
+                    <Home size={16} aria-hidden="true" />
+                    Ir al inicio
+                  </button>
+                  <button type="button" role="menuitem" className={styles.perfilMenuItem} onClick={cerrarSesion}>
+                    <LogOut size={16} aria-hidden="true" />
+                    Cerrar sesión
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
 
         <div className={styles.content}>
+
+          {/* ── INICIO RECEPCIÓN ── */}
+          <section className={`${styles.section}${activeSection === 'recepcion' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'recepcion') && (
+              <RecepcionInicioSection isActive={activeSection === 'recepcion'} showSection={showSection} />
+            )}
+          </section>
 
           {/* ── DASHBOARD ── */}
           <section className={`${styles.section}${activeSection === 'dashboard' ? ' ' + styles.active : ''}`}>
@@ -1669,12 +1866,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               disciplinas={disciplinas}
               openModal={openModal}
               setModalAlumnosClase={setModalAlumnosClase}
+              setModalWaitlistClase={setModalWaitlistClase}
               setAlumnoAgregarId={setAlumnoAgregarId}
               setModalEditClase={setModalEditClase}
               setEditClaseForm={setEditClaseForm}
               claseForm={claseForm}
               setClaseForm={setClaseForm}
               refreshToken={clasesRefreshToken}
+              onViewMap={(cls) => {
+                const oId = cls.occurrenceId ?? cls.occurrence_id ?? null
+                if (oId) setAdminViewMapClass({ cls, occurrenceId: oId, fecha: cls.fecha ? new Date(cls.fecha + 'T12:00:00') : null })
+              }}
             />
           </section>
 
@@ -1705,6 +1907,15 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             />
           </section>
 
+          {/* ── PROMOCIONES ── */}
+          <section className={`${styles.section}${activeSection === 'promociones' ? ' ' + styles.active : ''}`}>
+            <PromocionesSection
+              paquetes={useApiPackages ? packagesForAdmin : paquetes}
+              useApiMode={useApiPackages}
+              isActive={activeSection === 'promociones'}
+            />
+          </section>
+
           {/* ── PUNTO DE VENTA ── */}
           <section className={`${styles.section}${activeSection === 'pos' ? ' ' + styles.active : ''}`}>
             <PuntoDeVentaSection
@@ -1724,6 +1935,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               setProdForm={setProdForm}
               confirmarEliminarProd={confirmarEliminarProd}
               setConfirmarEliminarProd={setConfirmarEliminarProd}
+              setRestockModal={setRestockModal}
+              setAdjustStockModal={setAdjustStockModal}
               pendingAsignacion={pendingAsignacion}
               cartSubtotal={cartSubtotal}
               cartIva={cartIva}
@@ -1736,6 +1949,21 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               handleCobrar={handleCobrar}
               handleSaveProducto={handleSaveProducto}
               handleEliminarProducto={handleEliminarProducto}
+              onIrInventario={canAccessAdminSection(usuario, 'inventario') ? () => showSection('inventario') : undefined}
+            />
+          </section>
+
+          {/* ── INVENTARIO ── */}
+          <section className={`${styles.section}${activeSection === 'inventario' ? ' ' + styles.active : ''}`}>
+            <InventarioSection
+              useApiMode={useApiPos}
+              isActive={activeSection === 'inventario'}
+              setProdModal={setProdModal}
+              setProdForm={setProdForm}
+              setRestockModal={setRestockModal}
+              setAdjustStockModal={setAdjustStockModal}
+              setConfirmarEliminarProd={setConfirmarEliminarProd}
+              onIrPuntoDeVenta={canAccessAdminSection(usuario, 'pos') ? () => showSection('pos') : undefined}
             />
           </section>
 
@@ -1780,6 +2008,20 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             <CortesSection inPanel isActive={activeSection === 'cortes'} />
           </section>
 
+          {/* ── PAGO AL EQUIPO ── */}
+          <section className={`${styles.section}${activeSection === 'pagoEquipo' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'pagoEquipo') && (
+              <PagoEquipoSection isActive={activeSection === 'pagoEquipo'} />
+            )}
+          </section>
+
+          {/* ── RECORDATORIOS ── */}
+          <section className={`${styles.section}${activeSection === 'recordatorios' ? ' ' + styles.active : ''}`}>
+            {canAccessAdminSection(usuario, 'recordatorios') && (
+              <RecordatoriosSection isActive={activeSection === 'recordatorios'} />
+            )}
+          </section>
+
           {/* ── REPORTES ── */}
           <section className={`${styles.section}${activeSection === 'reportes' ? ' ' + styles.active : ''}`}>
             <ReportesSection inPanel />
@@ -1801,7 +2043,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {/* ── MODAL OVERLAY ── */}
       <div
         className={`${styles.modalOverlay}${modalType ? ' ' + styles.open : ''}`}
-        onClick={(e) => { if (e.target === e.currentTarget) closeModal() }}
       >
 
         {/* ── COACH ── */}
@@ -1930,22 +2171,22 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Nombre de la clase</label>
+                <label className={styles.formLabel}>Nombre de la clase *</label>
                 <input className={styles.formInput} placeholder="Ej: Stride Power" value={claseForm.nombre}
-                  onChange={e => setClaseForm(f => ({ ...f, nombre: e.target.value }))} />
+                  onChange={e => setClaseForm(f => ({ ...f, nombre: e.target.value }))} required />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Tipo / Disciplina</label>
+                <label className={styles.formLabel}>Tipo / Disciplina *</label>
                 <select className={styles.formSelect} value={claseForm.tipo}
-                  onChange={e => setClaseForm(f => ({ ...f, tipo: e.target.value }))}>
+                  onChange={e => setClaseForm(f => ({ ...f, tipo: e.target.value }))} required>
                   <option value="">Seleccionar…</option>
                   {disciplinas.map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Coach</label>
+                <label className={styles.formLabel}>Coach *</label>
                 <select className={styles.formSelect} value={claseForm.coach}
-                  onChange={e => setClaseForm(f => ({ ...f, coach: e.target.value }))}>
+                  onChange={e => setClaseForm(f => ({ ...f, coach: e.target.value }))} required>
                   <option value="">Seleccionar coach…</option>
                   {coachesForClassForms.filter(c => {
                     if (c.activo === false) return false
@@ -1960,15 +2201,13 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               </div>
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>
-                  Fecha específica
-                  <span style={{ fontSize: 10, fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>
-                    — vacío = clase recurrente
-                  </span>
+                  Fecha específica *
                 </label>
                 <input
                   className={styles.formInput}
                   type="date"
                   value={claseForm.fecha}
+                  required
                   onChange={e => {
                     const fecha = e.target.value
                     if (fecha) {
@@ -1987,9 +2226,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 )}
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Día de la semana</label>
+                <label className={styles.formLabel}>Día de la semana *</label>
                 <select className={styles.formSelect} value={claseForm.dia}
-                  onChange={e => setClaseForm(f => ({ ...f, dia: e.target.value }))}>
+                  onChange={e => setClaseForm(f => ({ ...f, dia: e.target.value }))} required>
+                  <option value="">Seleccionar…</option>
                   {['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'].map(d => <option key={d}>{d}</option>)}
                 </select>
                 {claseForm.fecha && (
@@ -2010,20 +2250,20 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                   </p>
                 </div>
               )}
-                <label className={styles.formLabel}>Hora de inicio</label>
+                <label className={styles.formLabel}>Hora de inicio *</label>
                 <input className={styles.formInput} type="time" value={claseForm.hora}
-                  onChange={e => setClaseForm(f => ({ ...f, hora: e.target.value }))} />
+                  onChange={e => setClaseForm(f => ({ ...f, hora: e.target.value }))} required />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Duración (minutos)</label>
+                <label className={styles.formLabel}>Duración (minutos) *</label>
                 <input className={styles.formInput} type="number" min="30" max="120" placeholder="50" value={claseForm.duracion}
-                  onChange={e => setClaseForm(f => ({ ...f, duracion: e.target.value }))} />
+                  onChange={e => setClaseForm(f => ({ ...f, duracion: e.target.value }))} required />
               </div>
               <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
-                <label className={styles.formLabel}>Descripción</label>
+                <label className={styles.formLabel}>Descripción *</label>
                 <textarea className={styles.formInput} rows={2} placeholder="Descripción breve de la clase…"
                   value={claseForm.descripcion} onChange={e => setClaseForm(f => ({ ...f, descripcion: e.target.value }))}
-                  style={{ resize: 'vertical' }} />
+                  style={{ resize: 'vertical' }} required />
               </div>
 
               {/* ── Programar publicación ── */}
@@ -2051,21 +2291,32 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               <button className={`${styles.btn} ${styles.btnGhost}`} onClick={closeModal}>Cancelar</button>
               <button
                 className={`${styles.btn} ${styles.btnPrimary}`}
+                disabled={claseSaving}
+                style={claseSaving ? { opacity: 0.7, cursor: 'not-allowed' } : undefined}
                 onClick={async () => {
-                  if (!claseForm.nombre.trim()) return
+                  if (claseSaving) return
+                  const validationErrors = validateClaseForm(claseForm)
+                  if (validationErrors.length > 0) {
+                    toast.error(`Completa los campos obligatorios: ${validationErrors.join(', ')}.`)
+                    return
+                  }
+                  setClaseSaving(true)
                   const payload = buildClaseApiPayload({ form: claseForm, coaches: coachesForClassForms })
                   if (useApiClasses) {
                     try {
                     if (!Array.isArray(coachesForClassForms) || coachesForClassForms.length === 0) {
                       toast.error('No hay coaches registrados en backend. Sincroniza coaches antes de crear clases.')
+                      setClaseSaving(false)
                       return
                     }
                     if (!Number.isInteger(payload.coach_id)) {
                       toast.error('Selecciona un coach válido para guardar en API mode')
+                      setClaseSaving(false)
                       return
                     }
                     if (claseForm.publicarEn) {
                       toast.error('Programar publicación no está soportado todavía por backend')
+                      setClaseSaving(false)
                       return
                     }
                     const createdClase = await createClaseApi(payload)
@@ -2086,7 +2337,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       }
                     }
                     if (occurrenceFailed) {
-                      setClaseForm({ nombre: '', tipo: '', coach: '', dia: 'Lunes', hora: '07:00', duracion: '50', cupoMax: '15', descripcion: '', publicarEn: '', fecha: '' })
+                      setClaseForm({ nombre: '', tipo: '', coach: '', dia: '', hora: '', duracion: '', cupoMax: '15', descripcion: '', publicarEn: '', fecha: '' })
+                      setClaseSaving(false)
                       closeModal()
                       return
                     }
@@ -2104,6 +2356,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                         CLASS_SPOTS_NOT_CONFIGURED: 'No hay lugares configurados para esta disciplina.',
                       }[code]
                       toast.error(mapped ?? error?.message ?? 'No se pudo crear la clase.')
+                      setClaseSaving(false)
                       return
                     }
                   } else {
@@ -2135,11 +2388,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                     dia:         claseForm.dia,
                     hora:        claseForm.hora,
                   })
-                  setClaseForm({ nombre: '', tipo: '', coach: '', dia: 'Lunes', hora: '07:00', duracion: '50', cupoMax: '15', descripcion: '', publicarEn: '', fecha: '' })
+                  setClaseForm({ nombre: '', tipo: '', coach: '', dia: '', hora: '', duracion: '', cupoMax: '15', descripcion: '', publicarEn: '', fecha: '' })
+                  setClaseSaving(false)
                   closeModal()
                 }}
               >
-                {claseForm.fecha ? '📅 Crear para esta fecha' : claseForm.publicarEn ? '📅 Programar' : 'Publicar ahora'}
+                {claseSaving ? (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 14, height: 14, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />
+                    Guardando…
+                  </span>
+                ) : (claseForm.fecha ? '📅 Crear para esta fecha' : claseForm.publicarEn ? '📅 Programar' : 'Publicar ahora')}
               </button>
             </div>
           </div>
@@ -2457,7 +2716,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {prodModal && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(e) => { if (e.target === e.currentTarget) setProdModal(null) }}
         >
           <PosEntityModal
             title={prodModal === 'nuevo' ? 'Agregar producto' : 'Editar producto'}
@@ -2521,15 +2779,92 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 <input className={styles.formInput} type="number" min="0" placeholder="Ej: 350" value={prodForm.precio}
                   onChange={(e) => setProdForm((f) => ({ ...f, precio: e.target.value }))} />
               </div>
-              <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Stock inicial</label>
-                <input className={styles.formInput} type="number" min="0" placeholder="Ej: 20" value={prodForm.stock}
-                  onChange={(e) => setProdForm((f) => ({ ...f, stock: e.target.value }))} />
-              </div>
+              {prodModal === 'nuevo' && (
+                <div className={styles.formGroup}>
+                  <label className={styles.formLabel}>Stock inicial</label>
+                  <input className={styles.formInput} type="number" min="0" placeholder="Ej: 20" value={prodForm.stock}
+                    onChange={(e) => setProdForm((f) => ({ ...f, stock: e.target.value }))} />
+                </div>
+              )}
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>Emoji (opcional)</label>
                 <input className={styles.formInput} maxLength={2} placeholder="🎽" value={prodForm.emoji}
                   onChange={(e) => setProdForm((f) => ({ ...f, emoji: e.target.value }))} />
+              </div>
+              {prodModal !== 'nuevo' && (
+                <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  El stock no se edita aquí: usa «Llegó mercancía» o «Corregir conteo» en Inventario.
+                </div>
+              )}
+            </div>
+          </PosEntityModal>
+        </div>
+      )}
+
+      {/* ── REABASTECER PRODUCTO ── */}
+      {restockModal && (
+        <div className={`${styles.modalOverlay} ${styles.open}`}>
+          <PosEntityModal
+            title={`Llegó mercancía — ${restockModal.producto.name ?? restockModal.producto.nombre}`}
+            ariaLabel="Reabastecer producto"
+            onClose={() => { setRestockModal(null); setRestockForm({ quantity: '', reason: '' }) }}
+            footer={(
+              <>
+                <button className={`${styles.btn} ${styles.btnGhost}`} type="button" onClick={() => { setRestockModal(null); setRestockForm({ quantity: '', reason: '' }) }}>Cancelar</button>
+                <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={handleRestockProduct} disabled={restockProductMutation.isPending}>
+                  {restockProductMutation.isPending ? 'Guardando…' : 'Reabastecer'}
+                </button>
+              </>
+            )}
+          >
+            <div className={styles.formGrid}>
+              <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
+                Hoy hay {restockModal.producto.stock} piezas. Escribe cuántas llegaron y se suman.
+              </div>
+              <div className={styles.formGroup}>
+                <label className={styles.formLabel}>¿Cuántas piezas llegaron?</label>
+                <input className={styles.formInput} type="number" min="1" placeholder="Ej: 24" value={restockForm.quantity}
+                  onChange={(e) => setRestockForm((f) => ({ ...f, quantity: e.target.value }))} />
+              </div>
+              <div className={styles.formGroupFull}>
+                <label className={styles.formLabel}>Motivo (opcional)</label>
+                <input className={styles.formInput} placeholder="Ej: Entrega de proveedor" value={restockForm.reason}
+                  onChange={(e) => setRestockForm((f) => ({ ...f, reason: e.target.value }))} />
+              </div>
+            </div>
+          </PosEntityModal>
+        </div>
+      )}
+
+      {/* ── CORREGIR STOCK ── */}
+      {adjustStockModal && (
+        <div className={`${styles.modalOverlay} ${styles.open}`}>
+          <PosEntityModal
+            title={`Corregir stock — ${adjustStockModal.producto.name ?? adjustStockModal.producto.nombre}`}
+            ariaLabel="Corregir stock"
+            onClose={() => { setAdjustStockModal(null); setAdjustStockForm({ newStock: '', reason: '' }) }}
+            footer={(
+              <>
+                <button className={`${styles.btn} ${styles.btnGhost}`} type="button" onClick={() => { setAdjustStockModal(null); setAdjustStockForm({ newStock: '', reason: '' }) }}>Cancelar</button>
+                <button className={`${styles.btn} ${styles.btnPrimary}`} type="button" onClick={handleAdjustProductStock} disabled={adjustProductStockMutation.isPending}>
+                  {adjustProductStockMutation.isPending ? 'Guardando…' : 'Corregir'}
+                </button>
+              </>
+            )}
+          >
+            <div className={styles.formGrid}>
+              <div className={styles.formGroupFull} style={{ fontSize: 12, color: 'var(--muted)' }}>
+                El sistema dice {adjustStockModal.producto.stock} piezas. Si al contar en físico hay otra cantidad, escríbela y el stock queda igual a tu conteo.
+              </div>
+              <div className={styles.formGroup}>
+                <label className={styles.formLabel}>¿Cuántas piezas contaste?</label>
+                <input className={styles.formInput} type="number" min="0" placeholder="Ej: 15" value={adjustStockForm.newStock}
+                  onChange={(e) => setAdjustStockForm((f) => ({ ...f, newStock: e.target.value }))} />
+              </div>
+              <div className={styles.formGroupFull}>
+                <label className={styles.formLabel}>Motivo (opcional)</label>
+                <input className={styles.formInput} placeholder="Ej: Conteo físico" value={adjustStockForm.reason}
+                  onChange={(e) => setAdjustStockForm((f) => ({ ...f, reason: e.target.value }))} />
               </div>
             </div>
           </PosEntityModal>
@@ -2540,7 +2875,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {modalEditCoach && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(e) => { if (e.target === e.currentTarget) setModalEditCoach(null) }}
         >
           <div className={styles.modal}>
             <div className={styles.modalHeader}>
@@ -2675,11 +3009,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         </div>
       )}
 
+      <style>{'@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'}</style>
       {/* ── EDITAR CLASE ── */}
       {modalEditClase && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(e) => { if (e.target === e.currentTarget) setModalEditClase(null) }}
         >
           <div className={styles.modal} style={{ maxWidth: 560 }}>
             <div className={styles.modalHeader}>
@@ -2689,24 +3023,24 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
 
             <div className={styles.formGrid}>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Nombre de la clase</label>
+                <label className={styles.formLabel}>Nombre de la clase *</label>
                 <input className={styles.formInput} placeholder="Ej: Stride Power"
                   value={editClaseForm.nombre}
-                  onChange={e => setEditClaseForm(f => ({ ...f, nombre: e.target.value }))} />
+                  onChange={e => setEditClaseForm(f => ({ ...f, nombre: e.target.value }))} required />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Tipo / Disciplina</label>
+                <label className={styles.formLabel}>Tipo / Disciplina *</label>
                 <select className={styles.formSelect} value={editClaseForm.tipo}
-                  onChange={e => setEditClaseForm(f => ({ ...f, tipo: e.target.value }))}>
+                  onChange={e => setEditClaseForm(f => ({ ...f, tipo: e.target.value }))} required>
                   <option value="">Seleccionar…</option>
                   {disciplinas.map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Coach</label>
+                <label className={styles.formLabel}>Coach *</label>
                 <select className={styles.formSelect} value={editClaseForm.coach}
-                  onChange={e => setEditClaseForm(f => ({ ...f, coach: e.target.value }))}>
-                  <option value="">Sin asignar</option>
+                  onChange={e => setEditClaseForm(f => ({ ...f, coach: e.target.value }))} required>
+                  <option value="">Seleccionar coach…</option>
                   {coachesForClassForms.filter(c => {
                     if (c.activo === false) return false
                     const esp = c.especialidad
@@ -2720,15 +3054,13 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               </div>
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>
-                  Fecha específica
-                  <span style={{ fontSize: 10, fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>
-                    — vacío = recurrente
-                  </span>
+                  Fecha específica *
                 </label>
                 <input
                   className={styles.formInput}
                   type="date"
                   value={editClaseForm.fecha}
+                  required
                   onChange={e => {
                     const fecha = e.target.value
                     if (fecha) {
@@ -2747,9 +3079,10 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 )}
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Día de la semana</label>
+                <label className={styles.formLabel}>Día de la semana *</label>
                 <select className={styles.formSelect} value={editClaseForm.dia}
-                  onChange={e => setEditClaseForm(f => ({ ...f, dia: e.target.value }))}>
+                  onChange={e => setEditClaseForm(f => ({ ...f, dia: e.target.value }))} required>
+                  <option value="">Seleccionar…</option>
                   {['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'].map(d => <option key={d}>{d}</option>)}
                 </select>
               </div>
@@ -2765,22 +3098,22 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                   </p>
                 </div>
               )}
-                <label className={styles.formLabel}>Hora de inicio</label>
+                <label className={styles.formLabel}>Hora de inicio *</label>
                 <input className={styles.formInput} type="time" value={editClaseForm.hora}
-                  onChange={e => setEditClaseForm(f => ({ ...f, hora: e.target.value }))} />
+                  onChange={e => setEditClaseForm(f => ({ ...f, hora: e.target.value }))} required />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Duración (minutos)</label>
+                <label className={styles.formLabel}>Duración (minutos) *</label>
                 <input className={styles.formInput} type="number" min="30" max="120"
                   value={editClaseForm.duracion}
-                  onChange={e => setEditClaseForm(f => ({ ...f, duracion: e.target.value }))} />
+                  onChange={e => setEditClaseForm(f => ({ ...f, duracion: e.target.value }))} required />
               </div>
               <div className={styles.formGroup} style={{ gridColumn: '1 / -1' }}>
-                <label className={styles.formLabel}>Descripción</label>
+                <label className={styles.formLabel}>Descripción *</label>
                 <textarea className={styles.formInput} rows={2}
                   value={editClaseForm.descripcion}
                   onChange={e => setEditClaseForm(f => ({ ...f, descripcion: e.target.value }))}
-                  style={{ resize: 'vertical' }} />
+                  style={{ resize: 'vertical' }} required />
               </div>
 
               {/* ── Programar publicación ── */}
@@ -2811,8 +3144,15 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               </button>
               <button
                 className={`${styles.btn} ${styles.btnPrimary}`}
+                disabled={editClaseSaving}
+                style={editClaseSaving ? { opacity: 0.7, cursor: 'not-allowed' } : undefined}
                 onClick={async () => {
-                  if (!editClaseForm.nombre.trim()) return
+                  const validationErrors = validateClaseForm(editClaseForm)
+                  if (validationErrors.length > 0) {
+                    toast.error(`Completa los campos obligatorios: ${validationErrors.join(', ')}.`)
+                    return
+                  }
+                  setEditClaseSaving(true)
                   const payload = buildClaseApiPayload({
                     form: editClaseForm,
                     coaches: coachesForClassForms,
@@ -2822,12 +3162,16 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                     try {
                     if (!Array.isArray(coachesForClassForms) || coachesForClassForms.length === 0) {
                       toast.error('No hay coaches registrados en backend. Sincroniza coaches antes de editar clases.')
+                      setEditClaseSaving(false)
                       return
                     }
                     if (editClaseForm.publicarEn) {
                       toast.error('Programar publicación no está soportado todavía por backend')
+                      setEditClaseSaving(false)
                       return
                     }
+                    // Nombre, disciplina y descripción viven en la clase (no hay variante por ocurrencia),
+                    // asi que siempre se guardan aqui sin importar "aplicar a todos los dias futuros".
                     let updatedClase
                     try {
                       updatedClase = await updateClaseApi(modalEditClase.id, payload)
@@ -2840,11 +3184,26 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       }[code]
                       const msg = mapped ?? updateErr?.message ?? JSON.stringify(updateErr) ?? 'Error desconocido'
                       toast.error(`No se pudo guardar la clase: ${msg}`)
+                      setEditClaseSaving(false)
                       return
                     }
                     let editedOccurrence = null
                     let occurrenceFailed = false
-                    if (editClaseForm.fecha && !modalEditClase?.occurrenceId) {
+                    if (modalEditClase?.occurrenceId) {
+                      // Sincroniza fecha/hora/coach de ESTA sesion especifica con lo editado en el formulario.
+                      const occurrencePayload = buildOccurrencePayloadFromClassForm(editClaseForm, payload)
+                      try {
+                        editedOccurrence = await patchOccurrenceApi(modalEditClase.claseId ?? modalEditClase.id, modalEditClase.occurrenceId, occurrencePayload)
+                      } catch (patchErr) {
+                        occurrenceFailed = true
+                        await invalidateClassSideEffects(queryClient, {
+                          classId: updatedClase?.id ?? modalEditClase.id,
+                          coachId: updatedClase?.coachId ?? updatedClase?.coach_id ?? payload.coach_id,
+                        })
+                        await loadClasesFromApi({ force: true, status: 'programada' })
+                        toast.error(patchErr?.message ?? 'La clase se actualizó, pero no se pudo actualizar la fecha/hora de esta sesión.')
+                      }
+                    } else if (editClaseForm.fecha) {
                       const occurrencePayload = buildOccurrencePayloadFromClassForm(editClaseForm, payload)
                       try {
                         editedOccurrence = await createClassOccurrenceApi(updatedClase?.id ?? modalEditClase.id, occurrencePayload)
@@ -2859,6 +3218,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       }
                     }
                     if (occurrenceFailed) {
+                      setEditClaseSaving(false)
                       setModalEditClase(null)
                       return
                     }
@@ -2868,6 +3228,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       coachId: updatedClase?.coachId ?? updatedClase?.coach_id ?? payload.coach_id,
                     })
                     await loadClasesFromApi({ force: true, status: 'programada' })
+                    setClasesRefreshToken(t => t + 1)
                     } catch (error) {
                       const code = String(error?.code ?? '').trim()
                       const mapped = {
@@ -2876,6 +3237,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                         CLASS_SPOTS_NOT_CONFIGURED: 'No hay lugares configurados para esta disciplina.',
                       }[code]
                       toast.error(mapped ?? error?.message ?? 'No se pudo guardar la clase.')
+                      setEditClaseSaving(false)
                       return
                     }
                   } else {
@@ -2894,11 +3256,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       fecha:       editClaseForm.fecha || null,
                     })
                   }
+                  setEditClaseSaving(false)
                   toast.success(`Clase "${editClaseForm.nombre}" actualizada`)
                   setModalEditClase(null)
                 }}
               >
-                Guardar cambios
+                {editClaseSaving ? (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 14, height: 14, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />
+                    Guardando…
+                  </span>
+                ) : 'Guardar cambios'}
               </button>
             </div>
           </div>
@@ -2906,6 +3274,15 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       )}
 
       {/* ── ALUMNOS DE CLASE ── */}
+      {adminViewMapClass && (
+        <SeatMapViewer
+          cls={adminViewMapClass.cls}
+          occurrenceId={adminViewMapClass.occurrenceId}
+          fecha={adminViewMapClass.fecha}
+          onClose={() => setAdminViewMapClass(null)}
+        />
+      )}
+
       {modalAlumnosClase && (() => {
         const cls      = modalAlumnosClase
         const occurrenceId = cls.occurrenceId ?? cls.occurrence_id ?? null
@@ -2965,19 +3342,62 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           ? (occurrenceRosterQuery.data?.capacityCurrent ?? inscritos.length ?? 0)
           : (cls.cupoActual ?? inscritos.length ?? 0)
 
+        let cancellationInFlight = false
         async function handleCancelar(r) {
           if (!canManageReservations) {
             toast.error('No tienes permisos para cancelar reservas.')
             return
           }
-          const res = await cancelarReservaService(r.id, r.userId)
+          if (cancellationInFlight) return
+          const confirmed = window.confirm('¿Cancelar esta reserva?\n\nEsta acción cancelará la reserva del cliente y devolverá el crédito correspondiente.')
+          if (!confirmed) return
+          cancellationInFlight = true
+          const res = await cancelarReservaService(r.id, r.userId, {
+            reason: 'Cancelación realizada por administración',
+            refundCredit: true,
+          })
+          cancellationInFlight = false
           if (res.ok) {
-            toast.success(`Reserva de ${r.nombreUsuario} cancelada`)
+            const cancelledReservation = res?.reservation ?? res?.data?.reservation ?? res?.data ?? res
+            const refundApplied = cancelledReservation?.refundApplied ??
+              cancelledReservation?.refund_applied ??
+              res?.refundApplied ??
+              res?.refund_applied ??
+              res?.data?.refundApplied ??
+              res?.data?.refund_applied ??
+              res?.data?.reservation?.refundApplied ??
+              res?.data?.reservation?.refund_applied ??
+              false
+            const refundedCredits = Number(
+              cancelledReservation?.refundedCredits ??
+              cancelledReservation?.refunded_credits ??
+              res?.refundedCredits ??
+              res?.refunded_credits ??
+              res?.data?.refundedCredits ??
+              res?.data?.refunded_credits ??
+              res?.data?.reservation?.refundedCredits ??
+              res?.data?.reservation?.refunded_credits ??
+              0
+            )
+            if (refundApplied || refundedCredits > 0) {
+              toast.success(refundedCredits > 1
+                ? `Reserva cancelada y ${refundedCredits} créditos devueltos al cliente.`
+                : 'Reserva cancelada y crédito devuelto al cliente.')
+            } else {
+              toast.success('Reserva cancelada. No se aplicó devolución de crédito.')
+            }
             if (useApiMode && occurrenceId) {
               await queryClient.invalidateQueries({ queryKey: queryKeys.occurrenceRoster.detail(occurrenceId, false) })
             }
+            await invalidateReservationSideEffects(queryClient, {
+              occurrenceId,
+              classId: cls.id,
+              userId: r.userId,
+            })
           }
-          else toast.error(res.error)
+          else if (res.code === 'CANCELLATION_WINDOW_EXPIRED') {
+            toast.error('No se pudo cancelar por la ventana de cancelación. Verifica que el usuario tenga permiso reservations.manage y que backend esté actualizado.')
+          } else toast.error(res.error)
         }
 
           async function handleAgregar() {
@@ -3039,6 +3459,48 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
           }
         }
 
+          async function handleAgregarCortesia() {
+            if (!canGrantCourtesy) {
+              toast.error('No tienes permisos para asignar cortesías.')
+              return
+            }
+            if (!alumnoAgregarId) return
+            if (!occurrenceId) {
+              toast.error('Selecciona una fecha de ocurrencia para asignar la cortesía')
+              return
+            }
+            const targetUserId = Number(alumnoAgregarId)
+            if (isSpotManagedClass) {
+              try {
+                await grantCourtesyCreditMutation.mutateAsync({ occurrenceId, userId: targetUserId })
+              } catch (error) {
+                toast.error(error?.message ?? 'No se pudo otorgar la cortesía')
+                return
+              }
+              setAdminSeatSelector({
+                cls,
+                userId: targetUserId,
+                hasExistingReservationInOccurrence: hasActiveReservationInCurrentOccurrence(targetUserId),
+                isCourtesy: true,
+              })
+              return
+            }
+            const targetUsuario = useApiClients
+              ? (clientsForAdmin ?? []).find((u) => Number(u.id) === targetUserId)
+              : usuarios.find(u => u.id === targetUserId)
+            const res = await reservarCortesiaService(targetUserId, occurrenceId)
+            if (res.ok) {
+              toast.success(`🎁 Cortesía asignada a ${targetUsuario?.nombre ?? targetUsuario?.name ?? 'Cliente'} en ${cls.nombre}`)
+              setAlumnoAgregarId('')
+              if (useApiMode && occurrenceId) {
+                await queryClient.invalidateQueries({ queryKey: queryKeys.occurrenceRoster.detail(occurrenceId, false) })
+                await queryClient.invalidateQueries({ queryKey: ['admin', 'clients'] })
+              }
+            } else {
+              toast.error(res.error)
+            }
+          }
+
         return (
           <div
             className={`${styles.modalOverlay} ${styles.open}`}
@@ -3047,8 +3509,8 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
             <div
               className={styles.modal}
               style={{
-                maxWidth: 720,
-                width: '90vw',
+                maxWidth: 760,
+                width: '92vw',
                 height: enrollDropdownOpen ? '92vh' : 'auto',
                 maxHeight: '92vh',
                 overflowY: enrollDropdownOpen ? 'hidden' : 'auto',
@@ -3089,13 +3551,22 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                         <th>Detalle</th>
                         <th>Estado</th>
                         <th>Asiento</th>
-                        <th style={{ textAlign: 'right' }}>Acción</th>
+                        <th style={{ textAlign: 'center' }}>Acción</th>
                       </tr>
                     </thead>
                     <tbody>
                       {inscritos.map(r => (
                         <tr key={r.reservationId ?? r.id}>
-                          <td style={{ fontWeight: 500 }}>{r.nombreUsuario}</td>
+                          <td style={{ fontWeight: 500 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              {(r.nombreUsuario ?? '').split(' ')[0]}
+                              {r.isCourtesy && (
+                                <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 20, background: 'rgba(168,85,247,0.15)', color: '#a855f7', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
+                                  CORTESÍA
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td>
                             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                               {r.email ?? r.phone ?? `Usuario #${r.userId ?? r.user_id}`}
@@ -3117,11 +3588,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                             </div>
                           </td>
                           <td style={{ textAlign: 'right' }}>
-                            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                            <div style={{ display: 'flex', gap: 3, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                               {String(r.status ?? r.estado ?? '').toLowerCase() === 'confirmada' && (
                                 <button
                                   className={`${styles.btn} ${styles.btnGhost}`}
-                                  style={{ fontSize: 11, padding: '4px 10px', color: '#F59E0B', borderColor: 'rgba(245,158,11,0.3)' }}
+                                  style={{ fontSize: 10, padding: '3px 6px', color: '#F59E0B', borderColor: 'rgba(245,158,11,0.3)', whiteSpace: 'nowrap' }}
                                   disabled={!canManageClassRoster}
                                   title={canManageClassRoster ? 'Marcar ausente' : 'No tienes permisos para gestionar roster'}
                                   onClick={async () => {
@@ -3139,7 +3610,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                                     else toast.error(res.error)
                                   }}
                                 >
-                                  Marcar ausente
+                                  Ausente
                                 </button>
                               )}
                                 {String(r.status ?? r.estado ?? '').toLowerCase() === 'confirmada' && (
@@ -3154,7 +3625,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                                   })() ? (
                                     <button
                                       className={`${styles.btn} ${styles.btnGhost}`}
-                                      style={{ fontSize: 11, padding: '4px 10px' }}
+                                      style={{ fontSize: 10, padding: '3px 6px', whiteSpace: 'nowrap' }}
                                       disabled={!canManageReservations}
                                       title={canManageReservations ? 'Agregar otro asiento' : 'No tienes permisos para reservar otro asiento'}
                                       onClick={() => setAdminSeatSelector({
@@ -3163,14 +3634,14 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                                         hasExistingReservationInOccurrence: true,
                                       })}
                                     >
-                                      Agregar otro asiento
+                                      + Asiento
                                     </button>
                                   ) : null
                                 )}
                                 {String(r.status ?? r.estado ?? '').toLowerCase() === 'confirmada' && (
                                   <button
                                     className={`${styles.btn} ${styles.btnGhost}`}
-                                    style={{ fontSize: 11, padding: '4px 10px', color: '#ef4444' }}
+                                    style={{ fontSize: 10, padding: '3px 6px', color: '#ef4444', whiteSpace: 'nowrap' }}
                                     disabled={!canManageReservations}
                                   title={canManageReservations ? 'Cancelar reserva' : 'No tienes permisos para cancelar reservas'}
                                   onClick={() => handleCancelar({
@@ -3180,7 +3651,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                                     nombreUsuario: r.nombreUsuario,
                                   })}
                                 >
-                                  Cancelar reserva
+                                  Cancelar
                                 </button>
                               )}
                             </div>
@@ -3263,27 +3734,27 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 10, fontFamily: 'var(--font-body)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                   Inscribir alumno manualmente
                 </div>
-                {useApiClients && (
-                  <input
-                    type="text"
-                    className={styles.formInput}
-                    style={{ width: '100%', fontSize: 13, marginBottom: 8 }}
-                    placeholder="Buscar por nombre o email…"
-                    value={enrollSearch}
-                    onChange={e => {
-                      setEnrollSearch(e.target.value)
-                      setEnrollPage(1)
-                      setAlumnoAgregarId('')
-                    }}
-                  />
-                )}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <div ref={enrollDropdownRef} style={{ position: 'relative', flex: 1 }}>
                     <button
+                      ref={enrollBtnRef}
                       type="button"
                       className={`${styles.formSelect} ${styles.dropdownToggle}`}
                       style={{ width: '100%', fontSize: 13 }}
-                      onClick={() => setEnrollDropdownOpen(o => !o)}
+                      onClick={() => {
+                        if (enrollBtnRef.current) {
+                          const r = enrollBtnRef.current.getBoundingClientRect()
+                          const DROPDOWN_H = 260
+                          const spaceBelow = window.innerHeight - r.bottom - 8
+                          const spaceAbove = r.top - 8
+                          if (spaceBelow >= DROPDOWN_H || spaceBelow >= spaceAbove) {
+                            setEnrollDropdownPos({ top: r.bottom + 4, left: r.left, width: r.width, maxH: Math.min(DROPDOWN_H, spaceBelow) })
+                          } else {
+                            setEnrollDropdownPos({ top: r.top - Math.min(DROPDOWN_H, spaceAbove) - 4, left: r.left, width: r.width, maxH: Math.min(DROPDOWN_H, spaceAbove) })
+                          }
+                        }
+                        setEnrollDropdownOpen(o => !o)
+                      }}
                     >
                       <span>
                         {(() => {
@@ -3298,7 +3769,28 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       <span style={{ opacity: 0.6 }}>▾</span>
                     </button>
                     {enrollDropdownOpen && (
-                      <div className={styles.dropdownPanel}>
+                      <div
+                        className={styles.dropdownPanelFixed}
+                        style={{ top: enrollDropdownPos.top, left: enrollDropdownPos.left, width: enrollDropdownPos.width, maxHeight: enrollDropdownPos.maxH ?? 260 }}
+                      >
+                        {useApiClients && (
+                          <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)' }}>
+                            <input
+                              type="text"
+                              className={styles.formInput}
+                              style={{ width: '100%', fontSize: 12, padding: '5px 8px' }}
+                              placeholder="Buscar por nombre o email…"
+                              autoFocus
+                              value={enrollSearch}
+                              onChange={e => {
+                                setEnrollSearch(e.target.value)
+                                setEnrollPage(1)
+                                setAlumnoAgregarId('')
+                              }}
+                              onClick={e => e.stopPropagation()}
+                            />
+                          </div>
+                        )}
                         <div
                           className={`${styles.dropdownOption} ${!alumnoAgregarId ? styles.dropdownOptionSelected : ''}`}
                           onClick={() => { setAlumnoAgregarId(''); setEnrollDropdownOpen(false) }}
@@ -3321,11 +3813,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                             <button
                               type="button"
                               className={`${styles.btn} ${styles.btnGhost}`}
-                              style={{ fontSize: 11, padding: '3px 10px' }}
+                              style={{ fontSize: 13, padding: '2px 8px' }}
                               onClick={(e) => { e.stopPropagation(); setEnrollPage(p => Math.max(1, p - 1)) }}
                               disabled={enrollPage <= 1 || enrollableClientsQuery.isFetching}
                             >
-                              ‹ Anterior
+                              ‹
                             </button>
                             <span style={{ fontSize: 11, color: 'var(--muted)' }}>
                               Página {enrollPage} de {enrollableTotalPages}
@@ -3333,11 +3825,11 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                             <button
                               type="button"
                               className={`${styles.btn} ${styles.btnGhost}`}
-                              style={{ fontSize: 11, padding: '3px 10px' }}
+                              style={{ fontSize: 13, padding: '2px 8px' }}
                               onClick={(e) => { e.stopPropagation(); setEnrollPage(p => Math.min(enrollableTotalPages, p + 1)) }}
                               disabled={enrollPage >= enrollableTotalPages || enrollableClientsQuery.isFetching}
                             >
-                              Siguiente ›
+                              ›
                             </button>
                           </div>
                         )}
@@ -3364,6 +3856,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                   >
                     🪑 Elegir asiento
                   </button>
+                  {canGrantCourtesy && (
+                    <button
+                      className={`${styles.btn} ${styles.btnSecondary}`}
+                      style={{ fontSize: 13, padding: '8px 16px', flexShrink: 0 }}
+                      onClick={handleAgregarCortesia}
+                      disabled={!alumnoAgregarId || (useApiClasses && !occurrenceId)}
+                      title="Elige el asiento y apártalo gratis para cualquier cliente, tenga o no paquete. No toca sus créditos"
+                    >
+                      🎁 Cortesía
+                    </button>
+                  )}
                 </div>
                 {alumnoAgregarId && (() => {
                   const u = useApiClients
@@ -3390,6 +3893,26 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               </div>
             </div>
           </div>
+        )
+      })()}
+
+      {/* ── LISTA DE ESPERA ── */}
+      {modalWaitlistClase && (() => {
+        const cls = modalWaitlistClase
+        const occurrenceId = cls.occurrenceId ?? cls.occurrence_id ?? null
+        const resolveUserName = (userId) =>
+          (clientsForAdmin ?? []).find((client) => Number(client.id) === Number(userId))?.name
+          ?? (clientsForAdmin ?? []).find((client) => Number(client.id) === Number(userId))?.nombre
+          ?? usuarios.find((u) => Number(u.id) === Number(userId))?.nombre
+          ?? `Usuario #${userId}`
+        return (
+          <WaitlistModal
+            occurrenceId={occurrenceId}
+            claseNombre={cls.nombre}
+            dayLabel={`${cls.fecha ? new Date(cls.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'short' }) : (cls.dia ?? cls.discipline ?? 'Sin día')} · ${getClassDisplayTime(cls)}`}
+            resolveUserName={resolveUserName}
+            onClose={() => setModalWaitlistClase(null)}
+          />
         )
       })()}
 
@@ -3450,11 +3973,15 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         >
           <div className={styles.modal}>
             <div className={styles.modalHeader}>
-              <div className={styles.modalTitle}>Eliminar producto</div>
+              <div className={styles.modalTitle}>{useApiPos ? 'Desactivar producto' : 'Eliminar producto'}</div>
               <button className={styles.modalClose} onClick={() => setConfirmarEliminarProd(null)}>×</button>
             </div>
             <p style={{ fontSize: 14, color: 'var(--muted)', marginBottom: 20 }}>
-              ¿Eliminar <strong>{confirmarEliminarProd.nombre}</strong>? Esta acción no se puede deshacer.
+              {useApiPos ? (
+                <>¿Desactivar <strong>{confirmarEliminarProd.nombre ?? confirmarEliminarProd.name}</strong>? Ya no aparecerá en Punto de Venta. Puedes volver a venderlo desde Inventario › Inactivos.</>
+              ) : (
+                <>¿Eliminar <strong>{confirmarEliminarProd.nombre ?? confirmarEliminarProd.name}</strong>? Esta acción no se puede deshacer.</>
+              )}
             </p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setConfirmarEliminarProd(null)}>Cancelar</button>
@@ -3462,7 +3989,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                 className={`${styles.btn} ${styles.btnPrimary}`}
                 style={{ background: '#ef4444', borderColor: '#ef4444' }}
                 onClick={handleEliminarProducto}
-              >Eliminar</button>
+              >{useApiPos ? 'Desactivar' : 'Eliminar'}</button>
             </div>
           </div>
         </div>
@@ -3472,7 +3999,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {modalEditPaquete && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(e) => { if (e.target === e.currentTarget) setModalEditPaquete(null) }}
         >
           <div className={styles.modal} style={{ maxWidth: 520 }}>
             <div className={styles.modalHeader}>
@@ -3647,7 +4173,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
         return (
           <div
             className={`${styles.modalOverlay} ${styles.open}`}
-            onClick={e => { if (e.target === e.currentTarget) setModalVerUsuario(null) }}
           >
             <div className={styles.modal} style={{ maxWidth: 580, padding: 0, overflow: 'hidden' }}>
 
@@ -3731,6 +4256,7 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                     No hay membresía activa para editar.
                   </div>
                 )}
+
                 {useApiClients && (
                   <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <input className={styles.formInput} value={editClientForm.nombre} placeholder="Nombre"
@@ -3760,6 +4286,59 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                       </button>
                     </div>
                   )}
+
+                {useApiClients && (() => {
+                  const pendingPayments = (modalVerUsuarioPaymentsQuery.data?.items ?? []).filter(
+                    (payment) => !payment.applied && payment.status !== 'cancelled' && payment.status !== 'rejected' && payment.status !== 'failed'
+                  )
+                  if (pendingPayments.length === 0) return null
+                  return (
+                    <div style={{ marginTop: 24, padding: '16px 18px', background: 'rgba(217,119,6,0.08)', borderRadius: 12, border: '1px solid rgba(217,119,6,0.25)' }}>
+                      <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', fontFamily: 'var(--font-body)', textTransform: 'uppercase', marginBottom: 12 }}>
+                        Pagos pendientes
+                      </div>
+                      <div style={{ display: 'grid', gap: 10 }}>
+                        {pendingPayments.map((payment) => (
+                          <div key={payment.externalReference} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div>
+                              <div style={{ fontWeight: 600, color: 'rgba(255,255,255,0.9)' }}>
+                                {payment.packageName ?? (payment.packageId ? `Paquete #${payment.packageId}` : 'Paquete')}
+                              </div>
+                              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                                Folio {payment.externalReference} · {payment.paymentMethodId ?? payment.provider ?? 'pago'} · {payment.status}
+                              </div>
+                            </div>
+                            <button
+                              className={`${styles.btn} ${styles.btnGhost}`}
+                              style={{ fontSize: 11, padding: '6px 10px', whiteSpace: 'nowrap' }}
+                              disabled={cancelingPaymentRef === payment.externalReference}
+                              onClick={async () => {
+                                const confirmCancel = window.confirm(
+                                  'Cancelar este pago pendiente liberara al cliente para volver a comprar el paquete. Continuar?'
+                                )
+                                if (!confirmCancel) return
+                                setCancelingPaymentRef(payment.externalReference)
+                                try {
+                                  await cancelPendingPaymentMutation.mutateAsync({
+                                    externalReference: payment.externalReference,
+                                    clientId: u.id,
+                                  })
+                                  toast.success('Pago pendiente cancelado')
+                                } catch (error) {
+                                  toast.error(error?.message ?? 'No se pudo cancelar el pago')
+                                } finally {
+                                  setCancelingPaymentRef(null)
+                                }
+                              }}
+                            >
+                              {cancelingPaymentRef === payment.externalReference ? 'Cancelando...' : 'Cancelar pago'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })()}
 
                 {useApiClients && (u.sharedMemberships ?? []).length > 0 && (
                   <div style={{ marginTop: 24, padding: '16px 18px', background: 'rgba(123,30,34,0.08)', borderRadius: 12, border: '1px solid rgba(123,30,34,0.18)' }}>
@@ -3931,11 +4510,17 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                         }}
                       >
                         <option value="">Sin paquete</option>
-                        {packagesForClients.map(p => (
-                          <option key={p.id} value={useApiClients ? String(p.id) : getPackageDisplayName(p)}>
-                            {getPackageDisplayName(p)} — {formatPackagePriceLabel(p)} ({formatPackageCreditsLabel(p)})
-                          </option>
-                        ))}
+                        {packagesForClients.map(p => {
+                          const promo = p?.activePromotion ?? null
+                          const promoLabel = promo?.badgeLabel
+                            ? ` 🏷 ${promo.badgeLabel}${promo.finalPriceMxn != null ? ` → $${Number(promo.finalPriceMxn).toLocaleString('es-MX')}` : ''}`
+                            : ''
+                          return (
+                            <option key={p.id} value={useApiClients ? String(p.id) : getPackageDisplayName(p)}>
+                              {getPackageDisplayName(p)} — {formatPackagePriceLabel(p)} ({formatPackageCreditsLabel(p)}){promoLabel}
+                            </option>
+                          )
+                        })}
                       </select>
                     </div>
                     {!useApiClients && <div style={{ flex: 1 }}>
@@ -3956,10 +4541,13 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                         if (useApiClients) {
                           const packageId = Number(asignarPaqueteForm.paqueteNombre)
                           if (!packageId) return toast.error('Selecciona un paquete valido.')
+                          const selectedPkg = (packagesForClients ?? []).find(p => p.id === packageId)
+                          const promotionId = selectedPkg?.activePromotion?.id ?? null
                           try {
                             await assignClientPackageApi(u.id, {
                               packageId,
                               notes: `Asignacion manual admin para ${u.nombre}`,
+                              promotionId,
                             })
                             await refreshClientDetail(u.id)
                             toast.success('Paquete asignado')
@@ -4097,27 +4685,39 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
                   </div>
                 )}
 
-                {useApiClients && (
-                  <div style={{ marginBottom: 24 }}>
-                    <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 12 }}>
-                      Movimientos recientes ({u.recentCreditMovements?.length ?? 0})
+                {useApiClients && activeMembership?.membershipId && (
+                  <div style={{ marginTop: 18, padding: '16px 18px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)' }}>
+                    <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', fontFamily: 'var(--font-body)', textTransform: 'uppercase', marginBottom: 6 }}>
+                      Historial de créditos del paquete
                     </div>
-                    {(u.recentCreditMovements?.length ?? 0) === 0 ? (
-                      <div style={{ color: 'var(--muted)', fontSize: 13 }}>Sin movimientos recientes.</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>
+                      Cada grupo corresponde a una clase y horario. Dentro puedes ver cada lugar reservado o devuelto.
+                    </div>
+                    {clientCreditLedgerQuery.isLoading ? (
+                      <div style={{ padding: '18px 0', color: 'var(--muted)', fontSize: 13 }}>Cargando historial de créditos...</div>
+                    ) : clientCreditLedgerQuery.error ? (
+                      <div style={{ padding: '18px 0', color: '#f87171', fontSize: 13 }}>No pudimos cargar el historial de créditos. Intenta nuevamente.</div>
+                    ) : (clientCreditLedgerQuery.data?.items ?? []).length === 0 ? (
+                      <div style={{ padding: '18px 0', color: 'var(--muted)', fontSize: 13 }}>Aún no hay movimientos de crédito para este paquete.</div>
                     ) : (
-                      <div style={{ display: 'grid', gap: 8 }}>
-                        {u.recentCreditMovements.map((movement, index) => (
-                          <div key={movement.id ?? `movement-${index}`} style={{ display: 'flex', justifyContent: 'space-between', padding: 10, border: '1px solid var(--muted-2)', borderRadius: 8 }}>
-                            <span>{movement.reason ?? 'Movimiento'}</span>
-                            <strong>{movement.amount > 0 ? '+' : ''}{movement.amount}</strong>
-                          </div>
-                        ))}
-                      </div>
+                      <>
+                        <CreditMovementsGroupedList movements={clientCreditLedgerQuery.data?.items ?? []} admin />
+                        {(clientCreditLedgerQuery.data?.total ?? 0) > (clientCreditLedgerQuery.data?.pageSize ?? 20) && (
+                          <PaginationControls
+                            page={clientCreditLedgerQuery.data?.page ?? creditLedgerPage}
+                            totalPages={Math.max(1, Math.ceil((clientCreditLedgerQuery.data?.total ?? 0) / (clientCreditLedgerQuery.data?.pageSize ?? 20)))}
+                            label="Movimientos"
+                            onPrev={() => setCreditLedgerPage((page) => Math.max(1, page - 1))}
+                            onNext={() => setCreditLedgerPage((page) => Math.min(Math.max(1, Math.ceil((clientCreditLedgerQuery.data?.total ?? 0) / (clientCreditLedgerQuery.data?.pageSize ?? 20))), page + 1))}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
                 )}
 
                 {/* ── HISTORIAL DE RESERVAS ── */}
+                <br />
                 <div>
                   <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.15em', color: 'var(--muted)', fontFamily: 'var(--font-body)', textTransform: 'uppercase', marginBottom: 12 }}>
                     Historial de reservas ({reservasU.length})
@@ -4180,9 +4780,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {membershipExpirationModal && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setMembershipExpirationModal(null)
-          }}
         >
           <div className={styles.modal} style={{ maxWidth: 440 }}>
             <div className={styles.modalHeader}>
@@ -4272,7 +4869,6 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
       {modalDisciplinas && (
         <div
           className={`${styles.modalOverlay} ${styles.open}`}
-          onClick={(e) => { if (e.target === e.currentTarget) setModalDisciplinas(false) }}
         >
           <div className={styles.modal} style={{ maxWidth: 400 }}>
             <div className={styles.modalHeader}>
@@ -4346,22 +4942,47 @@ export default function AdminPanel({ initialSection = 'dashboard' }) {
               hasExistingReservationInOccurrence={Boolean(adminSeatSelector.hasExistingReservationInOccurrence)}
               limitErrorMessage={getOneSpotPerOccurrenceMessage({ admin: true })}
               isAdminBooking
-              financialState={{
-                financialState: targetClient ?? null,
-                creditsBalance: targetClient?.creditsBalance ?? null,
-                activeMembership: targetClient?.activeMembership ?? null,
-                isLoading: adminSeatTargetClientQuery.isLoading,
-                error: adminSeatTargetClientQuery.error,
-              }}
+              financialState={adminSeatSelector.isCourtesy
+                // La cortesía es un crédito aparte de 1 clase (el backend lo usa
+                // primero). La ficha del cliente muestra su paquete normal, que
+                // puede tener 0 créditos o no existir, y bloquearía el asiento.
+                ? {
+                    financialState: { courtesy: true },
+                    creditsBalance: 1,
+                    activeMembership: { creditsAvailable: 1, limitOneSpotPerOccurrence: false },
+                    isLoading: false,
+                    error: null,
+                  }
+                : {
+                    financialState: targetClient ?? null,
+                    creditsBalance: targetClient?.creditsBalance ?? null,
+                    activeMembership: targetClient?.activeMembership ?? null,
+                    isLoading: adminSeatTargetClientQuery.isLoading,
+                    error: adminSeatTargetClientQuery.error,
+                  }}
               onReservationCreated={async () => {
                 const u = (enrollableClients ?? []).find((uu) => Number(uu.id) === adminSeatSelector.userId)
                   ?? usuarios.find(u => u.id === adminSeatSelector.userId)
-                toast.success(`${u?.nombre ?? 'Alumno'} inscrito correctamente`)
+                toast.success(
+                  adminSeatSelector.isCourtesy
+                    ? `🎁 Cortesía asignada a ${u?.nombre ?? 'Cliente'}`
+                    : `${u?.nombre ?? 'Alumno'} inscrito correctamente`
+                )
                 setAdminSeatSelector(null)
                 setAlumnoAgregarId('')
                 await queryClient.invalidateQueries({ queryKey: queryKeys.occurrenceRoster.detail(occurrenceId, false) })
+                if (adminSeatSelector.isCourtesy) {
+                  await queryClient.invalidateQueries({ queryKey: ['admin', 'clients'] })
+                }
               }}
-              onClose={() => setAdminSeatSelector(null)}
+              onClose={() => {
+                // Si cerró el mapa sin elegir asiento, la cortesía no usada se retira
+                // (solo afecta cortesías de 1 clase sin usar, nunca un paquete pagado).
+                if (adminSeatSelector.isCourtesy) {
+                  revokeCourtesyCreditMutation.mutate({ occurrenceId, userId: adminSeatSelector.userId })
+                }
+                setAdminSeatSelector(null)
+              }}
             />
           )
         }

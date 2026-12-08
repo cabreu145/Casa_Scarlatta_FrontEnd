@@ -1,30 +1,33 @@
 import { Fragment, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
+import { Boxes, Dumbbell, FileDown, ShoppingBag, Users } from 'lucide-react'
 import DateNavigator from '@/components/ui/DateNavigator'
+import PestanasGrandes, { PanelPestana } from '@/components/ui/PestanasGrandes'
 import {
-  useCoachPaymentsReportQuery,
+  useClientPackagePurchaseHistoryQuery,
+  useClientRetentionReportQuery,
   useCoachesReportQuery,
   useFinanceReportQuery,
-  useCreatePayTableMutation,
-  useDeletePayTableMutation,
-  usePayTableQuery,
-  useUpdatePayTableMutation,
+  useCoachPaymentsReportQuery,
+  useInventoryMovementHistoryQuery,
+  useInventoryReportQuery,
   useOccupancyByDisciplineReportQuery,
   usePackagesReportQuery,
   usePosReportQuery,
   useTopClassesReportQuery,
   useUsersReportQuery,
   usePosSalesQuery,
+  useAllSalesForReportQuery,
+  useFinanceRecentSalesQuery,
   useSiteConfigurationQuery,
-  useAdminClientsQuery,
+  useAllClientsForReportQuery,
   useExpensesQuery,
   useCashClosingsQuery,
 } from '@/hooks/useApiQueries'
-import { useAuth } from '@/context/AuthContext'
-import { hasPermission } from '@/auth/permissions'
-import { abrirReportePDF } from '@/utils/reportePDF'
-import { buildReportFilename, downloadCsvFromRows } from '@/utils/reportExport'
+import { abrirReportePDF, abrirCortesDetalladoPDF, abrirVentanaPDF, cerrarVentanaPDF, MENSAJE_VENTANA_BLOQUEADA, abrirInventarioDetalladoPDF, abrirFinancieroDetalladoPDF, abrirUsuariosDetalladoPDF } from '@/utils/reportePDF'
+import { buildReportFilename, downloadCsvFromRows, downloadCsvFromBlocks } from '@/utils/reportExport'
 import { exportFinanceCsv } from '@/services/financeApiService'
+import { getCashClosingDetail } from '@/services/cashClosingsApiService'
 import styles from '@/styles/dashboard.module.css'
 
 function formatMeridaDate(date = new Date()) {
@@ -62,6 +65,16 @@ function formatDateMx(value) {
   })
 }
 
+function formatDateTimeMx(value) {
+  if (!value) return '—'
+  const date = new Date(String(value))
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString('es-MX', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+}
+
 function buildReportRange(periodoReporte) {
   const today = formatMeridaDate(new Date())
   const weekStart = formatMeridaDate(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000))
@@ -79,26 +92,45 @@ function buildReportRange(periodoReporte) {
   return { from: monthStart, to: today, label: 'Mes actual' }
 }
 
-function SectionCard({ title, subtitle, children, footer }) {
+function SectionCard({ title, subtitle, etiqueta, children, footer }) {
   return (
-    <div style={{
+    <section style={{
       background: 'var(--neutral-card)',
       border: '1px solid var(--neutral-border)',
-      borderRadius: 12,
-      padding: '20px 24px',
+      borderRadius: 16,
+      padding: 'clamp(16px, 2.4vw, 24px)',
       marginBottom: 16,
+      minWidth: 0,
     }}>
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, color: 'var(--text-primary)' }}>{title}</div>
-        <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{subtitle}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px 12px', marginBottom: 16 }}>
+        <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+          <h3 style={{ margin: 0, fontFamily: 'var(--font-heading)', fontSize: 'clamp(16px, 1.8vw, 18px)', fontWeight: 600, color: 'var(--text-primary)' }}>{title}</h3>
+          {subtitle && <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, lineHeight: 1.45, color: 'var(--text-muted)', marginTop: 4 }}>{subtitle}</div>}
+        </div>
+        {etiqueta && (
+          <span style={{
+            flex: '0 0 auto',
+            padding: '4px 10px',
+            borderRadius: 999,
+            border: '1px solid rgba(232,164,173,0.35)',
+            background: 'rgba(232,164,173,0.1)',
+            color: '#E8A4AD',
+            fontFamily: 'var(--font-body)',
+            fontSize: 12,
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+          }}>
+            {etiqueta}
+          </span>
+        )}
       </div>
       {children}
       {footer}
-    </div>
+    </section>
   )
 }
 
-function EmptyState({ children, title = 'Sin datos', description = 'No hay informaci?n para mostrar en este rango.' }) {
+function EmptyState({ children, title = 'Sin datos', description = 'No hay información para mostrar en este rango.' }) {
   return (
     <div style={{
       borderRadius: 16,
@@ -163,7 +195,7 @@ function MetricCard({ label, value, helper, accent = 'var(--text-primary)' }) {
       }}>
         {label}
       </div>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, color: accent, lineHeight: 1.1, marginBottom: 4 }}>{value}</div>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(18px, 1vw + 13px, 22px)', color: accent, lineHeight: 1.1, marginBottom: 4, overflowWrap: 'anywhere' }}>{value}</div>
       <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{helper}</div>
     </div>
   )
@@ -321,66 +353,248 @@ function occupancyRowsFromReport(occupancy) {
 }
 
 function coachPaymentsRowsFromReport(report = {}) {
-  return (report.items ?? []).flatMap((coach) =>
+  const rows = (report.items ?? []).flatMap((coach) =>
     (coach.details ?? []).map((detail) => ({
-      Coach: coach.name,
-      Fecha: detail.date ?? '—',
-      Hora: detail.time ?? '—',
-      Clase: detail.className ?? 'Clase',
-      Disciplina: detail.discipline ?? '—',
-      Asistentes: detail.attendees ?? 0,
-      Tarifa: detail.rateMxn ?? 0,
-      Pago: detail.payMxn ?? 0,
-      Estatus: detail.status === 'missing_rate' ? 'missing_rate' : 'calculated',
+      Coach:            coach.name,
+      Fecha:            detail.date ?? '—',
+      Hora:             detail.time ?? '—',
+      Clase:            detail.className ?? 'Clase',
+      Disciplina:       detail.discipline ?? '—',
+      'Total cupos':    (detail.courtesyCount ?? 0) + (detail.attendees ?? 0),
+      Cortesía:         detail.courtesyCount ?? 0,
+      'Asistentes reales': detail.attendees ?? 0,
+      Pago:             detail.payMxn ?? 0,
+      Estatus:          detail.status === 'missing_rate' ? 'Sin tarifa' : 'Calculado',
     }))
   )
+  return rows.sort((a, b) => {
+    const dateA = `${a.Fecha} ${a.Hora}`
+    const dateB = `${b.Fecha} ${b.Hora}`
+    return dateA.localeCompare(dateB)
+  })
 }
 
-function payTableRowsFromReport(payTableItems = []) {
-  return payTableItems.map((item) => ({
-    Disciplina: item.discipline,
-    'Mín': item.minAttendees,
-    'Máx': item.maxAttendees,
-    'Pago MXN': item.payMxn,
-    Estado: item.isActive ? 'Activo' : 'Inactivo',
+const CORTE_CSV_METODOS_LABEL = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', mercado_pago: 'Mercado Pago', mercadopago: 'Mercado Pago' }
+
+function corteCsvMetodoPago(metodo) {
+  return CORTE_CSV_METODOS_LABEL[(metodo ?? '').toLowerCase()] || metodo || '—'
+}
+
+function buildCorteDetailedRows(cortes = []) {
+  const rows = []
+  cortes.forEach((c) => {
+    const fecha = c.date ?? '—'
+    const turno = c.shiftLabel || 'Día completo'
+    const estado = c.isClosed ? 'Cerrado' : (c.isOpen ? 'Abierto' : '—')
+    const counted = c.countedCashMxn
+    const diff = c.cashDifferenceMxn
+    let estadoCaja = 'Sin contar'
+    if (counted !== null && counted !== undefined) {
+      if (diff > 0) estadoCaja = `Sobrante ${formatMoneyMx(diff)}`
+      else if (diff < 0) estadoCaja = `Faltante ${formatMoneyMx(Math.abs(diff))}`
+      else estadoCaja = 'Cuadrado'
+    }
+    const base = { 'Fecha corte': fecha, Turno: turno, 'Estado corte': estado }
+
+    rows.push({
+      ...base,
+      Tipo: 'Resumen del corte',
+      'Folio / Categoría': '—',
+      'Cliente / Descripción': '—',
+      Producto: '—',
+      Cantidad: '—',
+      Método: '—',
+      Subtotal: c.subtotalMxn ?? 0,
+      IVA: c.taxMxn ?? 0,
+      Total: c.totalMxn ?? 0,
+      'Fondo inicial': c.openingCashMxn ?? 0,
+      'Efectivo esperado': c.expectedCashMxn ?? 0,
+      'Efectivo contado': counted ?? '—',
+      Diferencia: diff ?? '—',
+      'Estado de caja': estadoCaja,
+      'Responsable apertura': c.openingResponsibleName || '—',
+      'Hora apertura': formatDateTimeMx(c.openedAt),
+      'Responsable cierre': c.createdByName || '—',
+      'Hora cierre': formatDateTimeMx(c.closedAt),
+      Notas: c.notes || '—',
+    })
+    ;(c.sales ?? []).forEach((s) => {
+      const items = Array.isArray(s.items) ? s.items : []
+      const producto = items.map((i) => (i.quantity > 1 ? `${i.name} (x${i.quantity})` : i.name)).join(', ') || '—'
+      const cantidad = items.reduce((sum, i) => sum + Number(i.quantity ?? 1), 0)
+      rows.push({
+        ...base,
+        Tipo: 'Venta',
+        'Folio / Categoría': s.folio || '—',
+        'Cliente / Descripción': s.customerName || s.customerEmail || 'Mostrador (sin cliente)',
+        Producto: producto,
+        Cantidad: items.length ? cantidad : '—',
+        Método: corteCsvMetodoPago(s.paymentMethod),
+        Subtotal: s.subtotalMxn ?? 0,
+        IVA: s.taxMxn ?? 0,
+        Total: s.totalMxn ?? 0,
+      })
+    })
+    ;(c.expenses ?? []).forEach((e) => {
+      rows.push({
+        ...base,
+        Tipo: 'Gasto',
+        'Folio / Categoría': e.category || '—',
+        'Cliente / Descripción': e.description || '—',
+        Producto: '—',
+        Cantidad: '—',
+        Método: corteCsvMetodoPago(e.paymentMethod),
+        Subtotal: '—',
+        IVA: '—',
+        Total: -Math.abs(Number(e.amountMxn ?? 0)),
+      })
+    })
+  })
+  return rows
+}
+
+const CLIENT_RETENTION_STATUS_LABEL = { nuevo: 'Nuevo', recurrente: 'Recurrente', en_riesgo: 'En riesgo' }
+
+function buildClientRetentionRows(reporte) {
+  if (!reporte) return []
+  return reporte.detail.map((row) => ({
+    Cliente: row.name,
+    Email: row.email,
+    'Compras de paquete': row.purchasesCount,
+    'Primera compra': row.firstPurchaseAt ?? '—',
+    'Última compra': row.lastPurchaseAt ?? '—',
+    'Último paquete': row.lastPackageName
+      ? `${row.lastPackageName} · vence ${formatDateMx(row.lastPackageExpiresAt)}`
+      : '—',
+    'Días desde vencimiento': row.daysSinceLastPurchase,
+    Estado: CLIENT_RETENTION_STATUS_LABEL[row.status] || row.status,
   }))
 }
 
+function buildFinancialCsvBlocks(finance, transactionRows) {
+  const itemSummary = finance?.itemSummary ?? []
+  const s = finance?.summary ?? {}
+
+  const totalCantidad = itemSummary.reduce((sum, r) => sum + Number(r.quantity ?? 0), 0)
+  const totalIngresosResumen = itemSummary.reduce((sum, r) => sum + Number(r.revenueMxn ?? 0), 0)
+  const resumenRows = [
+    ['Producto / Paquete', 'Tipo', 'Cantidad', 'Ingresos'],
+    ...itemSummary.map((r) => [r.name, r.itemType === 'package' ? 'Paquete' : 'Producto', r.quantity, r.revenueMxn]),
+    ['Total', '', totalCantidad, totalIngresosResumen],
+  ]
+
+  const rows = transactionRows ?? []
+  const detalleRows = [
+    ['Fecha', 'Hora', 'Folio', 'Tipo', 'Concepto', 'Producto', 'Método', 'Monto'],
+    ...rows.map((r) => [r.Fecha, r.Hora, r.Folio, r.Tipo, r.Concepto, r.Producto, r.Método, r.Monto]),
+    [],
+    ['INGRESOS', '', '', '', '', '', '', s.salesTotalMxn ?? 0],
+    ['GASTOS', '', '', '', '', '', '', -(s.expensesTotalMxn ?? 0)],
+    ['UTILIDAD', '', '', '', '', '', '', s.netTotalMxn ?? 0],
+  ]
+
+  return [
+    { title: 'RESUMEN POR PRODUCTO / PAQUETE', rows: resumenRows },
+    { title: 'DETALLE DE VENTAS Y GASTOS', rows: detalleRows },
+  ]
+}
+
+function buildUsersCsvBlocks(usersDetailRows) {
+  const conPaquete = usersDetailRows.filter((r) => r.Paquete !== '—')
+  const sinPaquete = usersDetailRows.filter((r) => r.Paquete === '—')
+
+  const conPaqueteRows = [
+    ['Cliente', 'Email', 'Paquete', 'Estado', 'Vencimiento', 'Créditos'],
+    ...conPaquete.map((r) => [r.Cliente, r.Email, r.Paquete, r.Estado, r.Vencimiento, r.Créditos]),
+  ]
+  // Paquete y Vencimiento se omiten aqui porque para este grupo siempre estan
+  // vacios (por definicion no tienen paquete ni fecha de vencimiento).
+  const sinPaqueteRows = [
+    ['Cliente', 'Email', 'Estado', 'Créditos'],
+    ...sinPaquete.map((r) => [r.Cliente, r.Email, r.Estado, r.Créditos]),
+  ]
+
+  return [
+    { title: 'CLIENTES CON PAQUETE', rows: conPaqueteRows },
+    { title: 'CLIENTES SIN PAQUETE', rows: sinPaqueteRows },
+  ]
+}
+
+function buildInventoryCsvBlocks(reporte) {
+  if (!reporte) return []
+  const s = reporte.summary || {}
+
+  const resumenRows = [
+    ['Indicador', 'Valor'],
+    ['Productos activos', s.activeProducts ?? 0],
+    ['Productos con entradas en el periodo', s.productsWithEntries ?? 0],
+    ['Unidades vendidas en el periodo', s.unitsSold ?? 0],
+    ['Existencia actual total', s.currentStockTotal ?? 0],
+    ...(reporte.reliabilityWarning ? [[], ['Aviso', reporte.reliabilityWarning]] : []),
+  ]
+
+  const fullCols = ['SKU', 'Producto', 'Stock inicial', 'Reabastecido', 'Ajustes', 'Vendidos', 'Stock actual', 'Stock mínimo', 'Estatus']
+  const toFullRow = (item) => [item.sku, item.name, item.stockInicial, item.entradas, item.ajustes, item.vendidos, item.stockActual, item.stockMinimo, item.estatus]
+
+  const detalleRows = [fullCols, ...(reporte.detail ?? []).map(toFullRow)]
+  const agotadosRows = [fullCols, ...(reporte.outOfStock ?? []).map(toFullRow)]
+  const topVendidosRows = [
+    ['SKU', 'Producto', 'Vendidos'],
+    ...(reporte.topSold ?? []).map((item) => [item.sku, item.name, item.vendidos]),
+  ]
+  const sinMovimientoRows = [
+    ['SKU', 'Producto'],
+    ...(reporte.noMovement ?? []).map((item) => [item.sku, item.name]),
+  ]
+
+  return [
+    { title: 'RESUMEN', rows: resumenRows },
+    { title: 'DETALLE POR PRODUCTO', rows: detalleRows },
+    { title: 'AGOTADOS ACTUALMENTE', rows: agotadosRows },
+    { title: 'TOP 5 MÁS VENDIDOS', rows: topVendidosRows },
+    { title: 'SIN MOVIMIENTO EN EL PERIODO', rows: sinMovimientoRows },
+  ]
+}
+
 export default function ReportesApiSection({ inPanel = false }) {
-  const { usuario } = useAuth()
-  const canReadPayTable = hasPermission(usuario, 'pay_table.read')
-  const canManagePayTable = hasPermission(usuario, 'pay_table.manage')
   const [periodoReporte, setPeriodoReporte] = useState({ tipo: 'todos' })
+  const [seccion, setSeccion] = useState('resumen')
   const [navKey, setNavKey] = useState(0)
   const { from, to, label } = useMemo(() => buildReportRange(periodoReporte), [periodoReporte])
+  // Rango real que usan las secciones (ej. «01/12/2026 – 04/12/2026»).
+  const etiquetaRango = from === to ? formatDateMx(from) : `${formatDateMx(from)} – ${formatDateMx(to)}`
 
   const financeQuery = useFinanceReportQuery({ from, to, enabled: true })
   const usersQuery = useUsersReportQuery({ from, to, enabled: true })
   const packagesQuery = usePackagesReportQuery({ from, to, enabled: true })
   const posQuery = usePosReportQuery({ from, to, enabled: true })
+  const inventoryQuery = useInventoryReportQuery({ from, to, enabled: true })
+  const [inventoryHistoryExpandedId, setInventoryHistoryExpandedId] = useState(null)
+  const inventoryHistoryQuery = useInventoryMovementHistoryQuery({
+    productId: inventoryHistoryExpandedId,
+    from,
+    to,
+    enabled: inventoryHistoryExpandedId != null,
+  })
+  const clientRetentionQuery = useClientRetentionReportQuery({ riskThresholdDays: 45, enabled: true })
+  const [clientHistoryExpandedId, setClientHistoryExpandedId] = useState(null)
+  const [clientRetentionSearch, setClientRetentionSearch] = useState('')
+  const clientHistoryQuery = useClientPackagePurchaseHistoryQuery({
+    userId: clientHistoryExpandedId,
+    enabled: clientHistoryExpandedId != null,
+  })
   const coachesQuery = useCoachesReportQuery({ from, to, enabled: true })
   const topClassesQuery = useTopClassesReportQuery({ from, to, limit: 5, enabled: true })
   const occupancyQuery = useOccupancyByDisciplineReportQuery({ from, to, enabled: true })
   const coachPaymentsQuery = useCoachPaymentsReportQuery({ from, to, enabled: true })
-  const payTableQuery = usePayTableQuery({ enabled: canReadPayTable })
-  const salesQuery = usePosSalesQuery({ from, to, pageSize: 100, page: 1, enabled: true })
-  const allClientsQuery = useAdminClientsQuery({ pageSize: 100, page: 1, enabled: true })
+  const salesQuery = useAllSalesForReportQuery({ from, to, enabled: true })
+  const recentSalesQuery = useFinanceRecentSalesQuery({ limit: 500, enabled: true })
+  const allClientsQuery = useAllClientsForReportQuery({ enabled: true })
   const expensesQuery = useExpensesQuery({ from, to, pageSize: 100, page: 1, enabled: true })
   const cashClosingsQuery = useCashClosingsQuery({ from, to, pageSize: 100, page: 1, enabled: true })
   const siteConfigQuery = useSiteConfigurationQuery({ enabled: true })
-  const createPayTableMutation = useCreatePayTableMutation()
-  const updatePayTableMutation = useUpdatePayTableMutation()
-  const deletePayTableMutation = useDeletePayTableMutation()
-  const [payTableEditorOpen, setPayTableEditorOpen] = useState(false)
-  const [payTableEditingId, setPayTableEditingId] = useState(null)
-  const [payTableForm, setPayTableForm] = useState({
-    discipline: '',
-    minAttendees: '',
-    maxAttendees: '',
-    payMxn: '',
-    isActive: true,
-  })
-  const [coachPaymentsExpandedId, setCoachPaymentsExpandedId] = useState(null)
+  const [financeTransactionsExpanded, setFinanceTransactionsExpanded] = useState(false)
+  const [clientRetentionExpanded, setClientRetentionExpanded] = useState(false)
   const [exportingFinanceType, setExportingFinanceType] = useState(null)
 
   const handleExportFinanceCsv = async (type) => {
@@ -395,9 +609,9 @@ export default function ReportesApiSection({ inPanel = false }) {
     }
   }
 
-  const hasError = [financeQuery, usersQuery, packagesQuery, posQuery, coachesQuery, topClassesQuery, occupancyQuery, coachPaymentsQuery, payTableQuery]
+  const hasError = [financeQuery, usersQuery, packagesQuery, posQuery, coachesQuery, topClassesQuery, occupancyQuery, coachPaymentsQuery]
     .some((query) => Boolean(query.error))
-  const isLoading = [financeQuery, usersQuery, packagesQuery, posQuery, coachesQuery, topClassesQuery, occupancyQuery, coachPaymentsQuery, payTableQuery]
+  const isLoading = [financeQuery, usersQuery, packagesQuery, posQuery, coachesQuery, topClassesQuery, occupancyQuery, coachPaymentsQuery]
     .some((query) => query.isLoading && !query.data)
 
   const finance = financeQuery.data ?? {
@@ -410,6 +624,8 @@ export default function ReportesApiSection({ inPanel = false }) {
       cashClosingsCount: 0,
       paymentMethods: { cashMxn: 0, cardMxn: 0, transferMxn: 0, otherMxn: 0 },
     },
+    itemSummary: [],
+    transactions: [],
   }
   const users = usersQuery.data ?? {
     activeClients: 0,
@@ -436,11 +652,24 @@ export default function ReportesApiSection({ inPanel = false }) {
     paymentMethods: { cashMxn: 0, cardMxn: 0, transferMxn: 0, otherMxn: 0 },
     productCategories: [],
   }
+  const inventory = inventoryQuery.data ?? {
+    summary: { activeProducts: 0, productsWithEntries: 0, unitsSold: 0, currentStockTotal: 0 },
+    detail: [],
+    topSold: [],
+    noMovement: [],
+    outOfStock: [],
+    reliabilityWarning: null,
+  }
+  const clientRetention = clientRetentionQuery.data ?? {
+    riskThresholdDays: 45,
+    summary: { clientsWithPackagePurchase: 0, recurringClients: 0, recurrenceRatePct: 0, atRiskClients: 0, frequentClients: 0, occasionalClients: 0, minPurchases: 3 },
+    detail: [],
+  }
   const coaches = coachesQuery.data?.items ?? []
   const topClasses = topClassesQuery.data?.items ?? []
   const occupancy = occupancyQuery.data?.items ?? []
   const coachPayments = coachPaymentsQuery.data ?? { items: [], coachesCount: 0, classesCount: 0, attendanceCount: 0, totalPayMxn: 0, missingRateClasses: 0 }
-  const payTableItems = payTableQuery.data?.items ?? []
+  const coachPaymentsRows = useMemo(() => coachPaymentsRowsFromReport(coachPayments), [coachPayments])
 
   const financeRows = useMemo(() => lineItemsFromSummary(finance, label), [finance, label])
   const usersRows = useMemo(() => usersRowsFromReport(users), [users])
@@ -449,8 +678,6 @@ export default function ReportesApiSection({ inPanel = false }) {
   const coachesRows = useMemo(() => coachesRowsFromReport(coaches), [coaches])
   const topClassesRows = useMemo(() => topClassesRowsFromReport(topClasses), [topClasses])
   const occupancyRows = useMemo(() => occupancyRowsFromReport(occupancy), [occupancy])
-  const coachPaymentsRows = useMemo(() => coachPaymentsRowsFromReport(coachPayments), [coachPayments])
-  const payTableRows = useMemo(() => payTableRowsFromReport(payTableItems), [payTableItems])
 
   const siteConfig = siteConfigQuery.data ?? {}
   const siteInfo = {
@@ -462,103 +689,165 @@ export default function ReportesApiSection({ inPanel = false }) {
   }
 
   const salesItems = salesQuery.data?.items ?? []
+
+  const recentSalesForFolio = recentSalesQuery.data ?? []
+
+  // Build folio lookup from recentSalesQuery (includes POS + MP sales with their folios)
+  // keyed by totalMxn + date-day to enrich finance.transactions that lack MP folios
+  const folioByAmountAndDay = useMemo(() => {
+    const map = new Map()
+    for (const s of recentSalesForFolio) {
+      if (!s.folio || !s.createdAt) continue
+      const day = new Date(s.createdAt).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' })
+      const key = `${day}_${s.totalMxn}`
+      if (!map.has(key)) map.set(key, s.folio)
+    }
+    return map
+  }, [recentSalesForFolio])
+
   const financeTransactionRows = useMemo(() => {
     const metodosLabel = {
       cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia',
       mercado_pago: 'Mercado Pago', mercadopago: 'Mercado Pago',
     }
 
-    const posRows = salesItems.map((sale) => {
-      const raw = String(sale.createdAt ?? sale.created_at ?? '')
-      const dateObj = raw ? new Date(raw) : null
-      const fecha = dateObj && !Number.isNaN(dateObj.getTime())
-        ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' })
+    // Use unified transactions list from the finance report (includes MP payments)
+    const backendTransactions = Array.isArray(finance?.transactions) ? finance.transactions : []
+    const incomeRows = backendTransactions.length > 0
+      ? backendTransactions.map((t) => {
+          const dateObj = t.fecha ? new Date(t.fecha) : null
+          const fecha = dateObj && !Number.isNaN(dateObj.getTime())
+            ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' })
+            : '—'
+          const hora = dateObj && !Number.isNaN(dateObj.getTime())
+            ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' })
+            : '—'
+          const metodoKey = (t.metodo ?? '').toLowerCase()
+          const metodo = metodosLabel[metodoKey] || t.metodo || '—'
+          const folio = t.folio
+            || t.raw?.folio || t.raw?.code || t.raw?.external_id || t.raw?.payment_id
+            || folioByAmountAndDay.get(`${fecha}_${t.montoMxn}`)
+            || (t.tipo === 'mercado_pago' ? 'Online' : '—')
+          return {
+            Fecha:    fecha,
+            Hora:     hora,
+            Folio:    folio,
+            Tipo:     'Ingreso',
+            Concepto: t.concepto || '—',
+            Producto: t.producto || '—',
+            Método:   metodo,
+            Monto:    t.montoMxn ?? 0,
+          }
+        })
+      // Fallback: build rows from POS sales query
+      : salesItems.map((sale) => {
+          const raw = String(sale.createdAt ?? sale.created_at ?? '')
+          const dateObj = raw ? new Date(raw) : null
+          const fecha = dateObj && !Number.isNaN(dateObj.getTime())
+            ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' })
+            : '—'
+          const hora = dateObj && !Number.isNaN(dateObj.getTime())
+            ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' })
+            : '—'
+          const payMethod = sale.paymentMethod?.toLowerCase?.() ?? ''
+          const metodo = metodosLabel[payMethod] || sale.paymentMethod || '—'
+          const clienteNombre = sale.customerName || sale.customer_name || ''
+          const producto = (() => {
+            if (Array.isArray(sale.items) && sale.items.length) {
+              const names = sale.items
+                .map((i) => i.name || i.nombre || i.displayName || i.description || '')
+                .filter((n) => n && n !== 'Item')
+              if (names.length) return names.join(', ')
+            }
+            return '—'
+          })()
+          return {
+            Fecha:    fecha,
+            Hora:     hora,
+            Folio:    sale.folio || '—',
+            Tipo:     'Ingreso',
+            Concepto: clienteNombre || 'Mostrador (sin cliente)',
+            Producto: producto,
+            Método:   metodo,
+            Monto:    sale.totalMxn ?? sale.total_mxn ?? 0,
+          }
+        })
+
+    // Append expense rows so gastos appear in the financial report
+    const rawExpenses = expensesQuery.data?.items ?? []
+    const expenseRows = rawExpenses.map((e) => {
+      // expenseDate es solo la fecha del gasto (se puede registrar con fecha
+      // atrasada); la hora real de registro viene de createdAt.
+      const createdAtRaw = String(e.createdAt ?? '')
+      const createdAtObj = createdAtRaw ? new Date(createdAtRaw) : null
+      const hora = createdAtObj && !Number.isNaN(createdAtObj.getTime())
+        ? createdAtObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' })
         : '—'
-      const hora = dateObj && !Number.isNaN(dateObj.getTime())
-        ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' })
-        : '—'
-      const payMethod = sale.paymentMethod?.toLowerCase?.() ?? ''
-      const metodo = metodosLabel[payMethod] || sale.paymentMethod || '—'
-      const clienteNombre = sale.customerName || sale.customer_name || ''
-      const esMercadoPago = payMethod === 'mercado_pago' || payMethod === 'mercadopago'
-
-      // Concepto: describe el tipo/origen de la venta
-      const concepto = (() => {
-        if (!clienteNombre) return 'Venta mostrador'
-        if (esMercadoPago) return clienteNombre
-        return clienteNombre
-      })()
-
-      // Producto: qué se compró (nombre del item/paquete)
-      const producto = (() => {
-        if (Array.isArray(sale.items) && sale.items.length) {
-          const names = sale.items
-            .map((i) => i.name || i.nombre || i.displayName || i.description || '')
-            .filter((n) => n && n !== 'Item')
-          if (names.length) return names.join(', ')
-        }
-        return '—'
-      })()
-
       return {
-        Fecha:    fecha,
+        Fecha:    e.expenseDate ?? '—',
         Hora:     hora,
-        Folio:    sale.folio || '—',
-        Concepto: concepto,
-        Producto: producto,
-        Método:   metodo,
-        Monto:    sale.totalMxn ?? sale.total_mxn ?? 0,
+        Folio:    'GASTO',
+        Tipo:     'Gasto',
+        Concepto: e.category || '—',
+        Producto: e.description || '—',
+        Método:   metodosLabel[(e.paymentMethod ?? '').toLowerCase()] || e.paymentMethod || '—',
+        Monto:    -(e.amountMxn ?? 0),
       }
     })
 
-    // Cuando no hay ventas POS, construir filas resumen desde finance.summary
-    // (Mercado Pago no viene del endpoint /ventas)
-    if (posRows.length === 0) {
-      const summary = finance?.summary ?? {}
-      const dateLabel = from ?? '—'
-      const syntheticRows = []
-      const posMxn = Number(summary.posSalesTotalMxn ?? 0)
-      const mpMxn = Number(summary.mercadoPagoTotalMxn ?? 0)
-      const expMxn = Number(summary.expensesTotalMxn ?? 0)
-      if (posMxn > 0) {
-        syntheticRows.push({ Fecha: dateLabel, Hora: '—', Folio: '—', Concepto: 'Ventas POS', Producto: '—', Método: 'POS', Monto: posMxn })
-      }
-      if (mpMxn > 0) {
-        syntheticRows.push({ Fecha: dateLabel, Hora: '—', Folio: '—', Concepto: 'Ventas en línea', Producto: 'Paquetes / Membresías', Método: 'Mercado Pago', Monto: mpMxn })
-      }
-      if (expMxn > 0) {
-        syntheticRows.push({ Fecha: dateLabel, Hora: '—', Folio: '—', Concepto: 'Gastos', Producto: '—', Método: '—', Monto: -expMxn })
-      }
-      return syntheticRows
-    }
-
-    return posRows
-  }, [salesItems, finance, from])
+    return [...incomeRows, ...expenseRows]
+  }, [salesItems, finance, folioByAmountAndDay, expensesQuery.data])
 
   const allClients = allClientsQuery.data?.items ?? []
 
   const packagesDetailRows = useMemo(() => {
-    const clientMap = new Map(allClients.map((c) => [String(c.id), c]))
+    // Solo ventas que de verdad incluyen un paquete (no basta con tener cliente
+    // asociado — una venta de solo agua tambien puede tener cliente).
+    const packageSales = salesItems.filter((sale) =>
+      Array.isArray(sale.items) && sale.items.some((i) => (i.type || i.itemType || '').toLowerCase() === 'package')
+    )
 
-    // Ventas de paquetes siempre tienen un cliente identificado
-    const packageSales = salesItems.filter((sale) => !!(sale.customerId || sale.customer_id))
-
-    const transactionRows = packageSales.map((sale) => {
+    // Una fila por paquete (no por venta), para no mezclar el monto de un
+    // producto suelto que haya ido en la misma compra.
+    const posRows_ = packageSales.flatMap((sale) => {
       const raw     = String(sale.createdAt ?? sale.created_at ?? '')
       const dateObj = raw ? new Date(raw) : null
       const valid   = dateObj && !Number.isNaN(dateObj.getTime())
       const fecha   = valid ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' }) : '—'
       const hora    = valid ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' }) : '—'
       const cliente = sale.customerName || sale.customer_name || '—'
-      const clientId = String(sale.customerId ?? sale.customer_id ?? '')
-      const clientData = clientMap.get(clientId)
-      const itemName = Array.isArray(sale.items) && sale.items.length
-        ? sale.items.map((i) => i.name || i.nombre || i.displayName || '').filter((n) => n && n !== 'Item').join(', ')
-        : ''
-      const paquete = itemName || clientData?.paquete || '—'
-      return { Fecha: fecha, Hora: hora, Cliente: cliente, Paquete: paquete, Monto: sale.totalMxn ?? sale.total_mxn ?? 0 }
+      const packageItems = sale.items.filter((i) => (i.type || i.itemType || '').toLowerCase() === 'package')
+      return packageItems.map((i) => ({
+        Fecha: fecha,
+        Hora: hora,
+        Cliente: cliente,
+        Paquete: i.name || i.nombre || i.displayName || '—',
+        Monto: i.lineTotalMxn ?? i.line_total_mxn ?? (sale.totalMxn ?? sale.total_mxn ?? 0),
+      }))
     })
 
+    // Mercado Pago transactions are exclusively package/membership sales
+    const backendTransactions = Array.isArray(finance?.transactions) ? finance.transactions : []
+    const mpRows = backendTransactions
+      .filter((t) => {
+        const metodo = (t.metodo ?? '').toLowerCase()
+        return metodo === 'mercado_pago' || metodo === 'mercadopago'
+      })
+      .map((t) => {
+        const dateObj = t.fecha ? new Date(t.fecha) : null
+        const valid   = dateObj && !Number.isNaN(dateObj.getTime())
+        const fecha   = valid ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' }) : '—'
+        const hora    = valid ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' }) : '—'
+        return {
+          Fecha:   fecha,
+          Hora:    hora,
+          Cliente: t.concepto || '—',
+          Paquete: t.producto || '—',
+          Monto:   t.montoMxn ?? 0,
+        }
+      })
+
+    const transactionRows = [...posRows_, ...mpRows]
     if (!transactionRows.length) return packagesRows
 
     // Resumen debajo del TOTAL — Fecha vacía = no se suma, aparece después del TOTAL
@@ -569,10 +858,14 @@ export default function ReportesApiSection({ inPanel = false }) {
     ]
 
     return [...transactionRows, ...summaryRows]
-  }, [salesItems, packagesRows, packagesReport, allClients])
+  }, [salesItems, packagesRows, packagesReport, finance])
 
   const posDetailRows = useMemo(() => {
     if (!salesItems.length) return posRows
+    // Una fila por venta (no por producto), igual que el Reporte financiero:
+    // una compra mixta (ej. agua + gomitas en el mismo ticket) se lee en un
+    // solo renglón como "1 agua 500ml, 1 gomitas", con la cantidad ya incluida
+    // en el nombre — así no se ve como dos compras separadas del mismo cliente.
     return salesItems.map((sale) => {
       const raw     = String(sale.createdAt ?? sale.created_at ?? '')
       const dateObj = raw ? new Date(raw) : null
@@ -580,17 +873,22 @@ export default function ReportesApiSection({ inPanel = false }) {
       const fecha   = valid ? dateObj.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Merida' }) : '—'
       const hora    = valid ? dateObj.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'America/Merida' }) : '—'
       const items   = Array.isArray(sale.items) ? sale.items : []
-      const producto = items.map((i) => i.name || i.nombre || i.displayName || '').filter(Boolean).join(', ') || '—'
-      const cantidad = items.reduce((sum, i) => sum + (i.quantity ?? 1), 0) || 1
       const metodosLabel = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', mercado_pago: 'Mercado Pago' }
       const metodo = metodosLabel[(sale.paymentMethod ?? sale.payment_method ?? '').toLowerCase()] || sale.paymentMethod || '—'
       const cliente = sale.customerName || sale.customer_name || '—'
+      const producto = items
+        .map((i) => {
+          const name = i.name || i.nombre || i.displayName || ''
+          if (!name || name === 'Item') return null
+          return `${i.quantity ?? i.qty ?? 1} ${name}`
+        })
+        .filter(Boolean)
+        .join(', ') || '—'
       return {
         Fecha:    fecha,
         Hora:     hora,
         Cliente:  cliente,
         Producto: producto,
-        Cantidad: cantidad,
         Método:   metodo,
         Monto:    sale.totalMxn ?? sale.total_mxn ?? 0,
       }
@@ -630,21 +928,6 @@ export default function ReportesApiSection({ inPanel = false }) {
     }))
   }, [expenseItems])
 
-  const cortesDetailRows = useMemo(() => {
-    if (!cashClosingItems.length) return []
-    return cashClosingItems.map((c) => ({
-      Fecha:            c.date ?? '—',
-      'Ventas':         c.salesCount ?? 0,
-      'Total ingresos': c.totalMxn ?? 0,
-      Efectivo:         c.cashTotalMxn ?? 0,
-      Tarjeta:          c.cardTotalMxn ?? 0,
-      Transferencia:    c.transferTotalMxn ?? 0,
-      Gastos:           c.expensesTotalMxn ?? 0,
-      Neto:             c.netTotalMxn ?? 0,
-      Notas:            c.notes || '—',
-    }))
-  }, [cashClosingItems])
-
   const exportCsv = (prefix, rows, headers) => {
     downloadCsvFromRows({
       rows,
@@ -666,123 +949,6 @@ export default function ReportesApiSection({ inPanel = false }) {
       landscape,
       siteInfo,
     })
-  }
-
-  const openPayTableEditor = (item = null) => {
-    if (!canManagePayTable) {
-      toast.error('No tienes permisos para esta acción.')
-      return
-    }
-    if (item) {
-      setPayTableEditingId(item.id ?? null)
-      setPayTableForm({
-        discipline: item.discipline ?? '',
-        minAttendees: String(item.minAttendees ?? ''),
-        maxAttendees: String(item.maxAttendees ?? ''),
-        payMxn: String(item.payMxn ?? ''),
-        isActive: Boolean(item.isActive),
-      })
-    } else {
-      setPayTableEditingId(null)
-      setPayTableForm({
-        discipline: '',
-        minAttendees: '',
-        maxAttendees: '',
-        payMxn: '',
-        isActive: true,
-      })
-    }
-    setPayTableEditorOpen(true)
-  }
-
-  const closePayTableEditor = () => {
-    setPayTableEditorOpen(false)
-    setPayTableEditingId(null)
-    setPayTableForm({
-      discipline: '',
-      minAttendees: '',
-      maxAttendees: '',
-      payMxn: '',
-      isActive: true,
-    })
-  }
-
-  const savePayTable = async () => {
-    if (!canManagePayTable) {
-      toast.error('No tienes permisos para esta acción.')
-      return
-    }
-    const payload = {
-      discipline: payTableForm.discipline,
-      minAttendees: payTableForm.minAttendees,
-      maxAttendees: payTableForm.maxAttendees,
-      payMxn: payTableForm.payMxn,
-      isActive: payTableForm.isActive,
-    }
-
-    try {
-      if (payTableEditingId) {
-        await updatePayTableMutation.mutateAsync({ id: payTableEditingId, ...payload })
-        toast.success('Rango de tabulador actualizado')
-      } else {
-        await createPayTableMutation.mutateAsync(payload)
-        toast.success('Rango de tabulador creado')
-      }
-      closePayTableEditor()
-    } catch (error) {
-      if (error?.code === 'PAY_TABLE_RANGE_OVERLAP') {
-        toast.error('Rango solapado. Ajusta min/max.')
-        return
-      }
-      if (error?.code === 'PAY_TABLE_INVALID_RANGE') {
-        toast.error('Rango inválido. Revisa min/max y pago.')
-        return
-      }
-      toast.error(error?.message || 'No se pudo guardar tabulador')
-    }
-  }
-
-  const togglePayTableActive = async (item) => {
-    if (!canManagePayTable) {
-      toast.error('No tienes permisos para esta acción.')
-      return
-    }
-    try {
-      await updatePayTableMutation.mutateAsync({
-        id: item.id,
-        discipline: item.discipline,
-        minAttendees: item.minAttendees,
-        maxAttendees: item.maxAttendees,
-        payMxn: item.payMxn,
-        isActive: !item.isActive,
-      })
-      toast.success(item.isActive ? 'Rango desactivado' : 'Rango activado')
-    } catch (error) {
-      if (error?.code === 'PAY_TABLE_RANGE_OVERLAP') {
-        toast.error('Rango solapado. Ajusta min/max.')
-        return
-      }
-      if (error?.code === 'PAY_TABLE_INVALID_RANGE') {
-        toast.error('Rango inválido. Revisa min/max y pago.')
-        return
-      }
-      toast.error(error?.message || 'No se pudo actualizar tabulador')
-    }
-  }
-
-  const deletePayTable = async (item) => {
-    if (!canManagePayTable) {
-      toast.error('No tienes permisos para esta acción.')
-      return
-    }
-    const ok = window.confirm('Eliminar rango. Baja lógica, historial se conserva.')
-    if (!ok) return
-    try {
-      await deletePayTableMutation.mutateAsync(item.id)
-      toast.success('Rango eliminado')
-    } catch (error) {
-      toast.error(error?.message || 'No se pudo eliminar rango')
-    }
   }
 
   return (
@@ -852,90 +1018,343 @@ export default function ReportesApiSection({ inPanel = false }) {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <MetricCard label="Ingresos" value={formatMoneyMx(finance.summary.salesTotalMxn)} helper={buildSalesBreakdownLabel(finance.summary)} accent="#22c55e" />
-        <MetricCard label="Gastos" value={formatMoneyMx(finance.summary.expensesTotalMxn)} helper={`Cortes ${finance.summary.cashClosingsCount}`} accent="#ef4444" />
-        <MetricCard label="Utilidad neta" value={formatMoneyMx(finance.summary.netTotalMxn)} helper={`Ticket prom. ${formatMoneyMx(finance.summary.averageTicketMxn)}`} accent={finance.summary.netTotalMxn >= 0 ? '#22c55e' : '#ef4444'} />
-        <MetricCard label="Efectivo" value={formatMoneyMx(finance.summary.paymentMethods.cashMxn)} helper={`Tarjeta ${formatMoneyMx(finance.summary.paymentMethods.cardMxn)}`} accent="#3b82f6" />
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 24 }}>
-        <ReportCard
-          icono="💰"
-          titulo="Reporte financiero"
-          descripcion="Ingresos, gastos, utilidad neta y métodos de pago."
-          onCsv={() => exportCsv('reporte-financiero', financeTransactionRows, ['Fecha', 'Hora', 'Folio', 'Concepto', 'Producto', 'Método', 'Monto'])}
-          onPdf={() => exportPdf('financiero', 'Reporte Financiero operativo', financeTransactionRows)}
-        />
-        <ReportCard
-          icono="👥"
-          titulo="Reporte de usuarios"
-          descripcion="Estado de clientes y membresías activas."
-          onCsv={() => exportCsv('reporte-usuarios', usersDetailRows, ['Cliente', 'Email', 'Paquete', 'Estado', 'Vencimiento', 'Créditos'])}
-          onPdf={() => exportPdf('usuarios', 'Reporte de Usuarios operativo', usersDetailRows)}
-        />
-        <ReportCard
-          icono="📦"
-          titulo="Reporte de paquetes"
-          descripcion="Ventas de membresías y paquetes compartibles."
-          onCsv={() => exportCsv('reporte-paquetes', packagesDetailRows, ['Fecha', 'Hora', 'Cliente', 'Paquete', 'Monto'])}
-          onPdf={() => exportPdf('paquetes', 'Reporte de Paquetes operativo', packagesDetailRows)}
-        />
-        <ReportCard
-          icono="🛒"
-          titulo="Reporte POS"
-          descripcion="Ventas operativas, productos y categorías."
-          onCsv={() => exportCsv('reporte-pos', posDetailRows, ['Fecha', 'Hora', 'Cliente', 'Producto', 'Cantidad', 'Método', 'Monto'])}
-          onPdf={() => exportPdf('pdv', 'Reporte POS operativo', posDetailRows, true)}
-        />
-        <ReportCard
-          icono="👩‍🏫"
-          titulo="Reporte de coaches"
-          descripcion="Clases, reservas, asistencia y ocupación."
-          onCsv={() => exportCsv('reporte-coaches', coachesRows, ['Coach', 'Clases', 'Reservas', 'Asistencias', 'No shows', 'Ocupación %', 'Disciplina'])}
-          onPdf={() => exportPdf('coaches', 'Reporte de Coaches operativo', coachesRows, true)}
-        />
-        <ReportCard
-          icono="💰"
-          titulo="Pago de coaches"
-          descripcion="Tarifa, pago y clases sin tarifa."
-          onCsv={() => exportCsv('reporte-pago-coaches', coachPaymentsRows, ['Coach', 'Fecha', 'Hora', 'Clase', 'Disciplina', 'Asistentes', 'Tarifa', 'Pago', 'Estatus'])}
-          onPdf={() => exportPdf('coaches_pagos', 'Pago de Coaches operativo', coachPaymentsRows, true)}
-        />
-        <ReportCard
-          icono="🔝"
-          titulo="Top clases"
-          descripcion="Clases más llenas por rango seleccionado."
-          onCsv={() => exportCsv('reporte-top-clases', topClassesRows, ['Clase', 'Disciplina', 'Reservas', 'Capacidad', 'Ocupación %', 'Ocurrencias'])}
-          onPdf={() => exportPdf('clases', 'Top Clases operativo', topClassesRows, true)}
-        />
-        <ReportCard
-          icono="🧾"
-          titulo="Exportar gastos"
-          descripcion="Detalle de gastos del rango: categoría, descripción, método y monto."
-          onCsv={() => exportCsv('reporte-gastos', gastosDetailRows, ['Fecha', 'Categoría', 'Descripción', 'Método', 'Monto'])}
-          onPdf={() => exportPdf('gastos', 'Reporte de Gastos', gastosDetailRows)}
-        />
-        <ReportCard
-          icono="✂️"
-          titulo="Exportar cortes"
-          descripcion="Historial de cortes de caja: ingresos, gastos y neto por corte."
-          onCsv={() => exportCsv('reporte-cortes', cortesDetailRows, ['Fecha', 'Ventas', 'Total ingresos', 'Efectivo', 'Tarjeta', 'Transferencia', 'Gastos', 'Neto', 'Notas'])}
-          onPdf={() => exportPdf('cortes', 'Reporte de Cortes de Caja', cortesDetailRows)}
+      <div style={{ marginBottom: 16 }}>
+        <PestanasGrandes
+          tabs={[
+            { id: 'resumen', icon: <FileDown size={22} />, label: 'Resumen y descargas', description: 'Totales y archivos CSV / PDF' },
+            { id: 'ventas', icon: <ShoppingBag size={22} />, label: 'Ventas', description: 'Financiero, paquetes y POS' },
+            { id: 'clientes', icon: <Users size={22} />, label: 'Clientes', description: 'Usuarios y recurrentes' },
+            { id: 'clases', icon: <Dumbbell size={22} />, label: 'Clases y coaches', description: 'Asistencia, top y ocupación' },
+            { id: 'inventario', icon: <Boxes size={22} />, label: 'Inventario', description: 'Existencias y movimientos' },
+          ]}
+          value={seccion}
+          onChange={setSeccion}
+          ariaLabel="Secciones de reportes"
+          idPrefix="reportes"
         />
       </div>
 
-      <SectionCard title="Reporte financiero" subtitle={`Rango ${formatDateMx(from)} a ${formatDateMx(to)}`}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-          <MetricCard label="Ingresos totales" value={formatMoneyMx(finance.summary.salesTotalMxn)} helper={buildSalesBreakdownLabel(finance.summary)} accent="#22c55e" />
-          <MetricCard label="Gastos totales" value={formatMoneyMx(finance.summary.expensesTotalMxn)} helper="Gastos activos del rango" accent="#ef4444" />
-          <MetricCard label="Utilidad neta" value={formatMoneyMx(finance.summary.netTotalMxn)} helper="Ingresos - gastos" accent={finance.summary.netTotalMxn >= 0 ? '#22c55e' : '#ef4444'} />
-          <MetricCard label="Ticket promedio" value={formatMoneyMx(finance.summary.averageTicketMxn)} helper={`${finance.summary.salesCount} ventas`} accent="var(--text-primary)" />
+      <PanelPestana id="resumen" idPrefix="reportes" active={seccion === 'resumen'}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
+          <MetricCard label="Ingresos" value={formatMoneyMx(finance.summary.salesTotalMxn)} helper={buildSalesBreakdownLabel(finance.summary)} accent="#22c55e" />
+          <MetricCard label="Gastos" value={formatMoneyMx(finance.summary.expensesTotalMxn)} helper={`Cortes ${finance.summary.cashClosingsCount}`} accent="#ef4444" />
+          <MetricCard label="Utilidad neta" value={formatMoneyMx(finance.summary.netTotalMxn)} helper={`Ticket prom. ${formatMoneyMx(finance.summary.averageTicketMxn)}`} accent={finance.summary.netTotalMxn >= 0 ? '#22c55e' : '#ef4444'} />
+          <MetricCard label="Efectivo" value={formatMoneyMx(finance.summary.paymentMethods.cashMxn)} helper={`Tarjeta ${formatMoneyMx(finance.summary.paymentMethods.cardMxn)}`} accent="#3b82f6" />
         </div>
-      </SectionCard>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <SectionCard title="Reporte de usuarios" subtitle="Estado de clientes">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 24 }}>
+          <ReportCard
+            icono="💰"
+            titulo="Reporte financiero"
+            descripcion="Ingresos, gastos, utilidad neta, resumen por producto/paquete y detalle de ventas."
+            onCsv={() => downloadCsvFromBlocks({
+              blocks: buildFinancialCsvBlocks(finance, financeTransactionRows),
+              filename: buildReportFilename('reporte-financiero', from, to, 'csv'),
+              emptyMessage: 'No hay datos para exportar.',
+            })}
+            onPdf={() => abrirFinancieroDetalladoPDF({
+              titulo: 'Reporte Financiero operativo',
+              finance,
+              transactionRows: financeTransactionRows,
+              periodo: `${formatDateMx(from)} a ${formatDateMx(to)}`,
+              siteInfo,
+            })}
+          />
+          <ReportCard
+            icono="👥"
+            titulo="Reporte de usuarios"
+            descripcion="Estado de clientes y membresías activas."
+            onCsv={() => downloadCsvFromBlocks({
+              blocks: buildUsersCsvBlocks(usersDetailRows),
+              filename: buildReportFilename('reporte-usuarios', from, to, 'csv'),
+              emptyMessage: 'No hay datos para exportar.',
+            })}
+            onPdf={() => abrirUsuariosDetalladoPDF({
+              titulo: 'Reporte de Usuarios operativo',
+              conPaquete: usersDetailRows.filter((r) => r.Paquete !== '—'),
+              sinPaquete: usersDetailRows.filter((r) => r.Paquete === '—'),
+              periodo: `${formatDateMx(from)} a ${formatDateMx(to)}`,
+              siteInfo,
+            })}
+          />
+          <ReportCard
+            icono="📦"
+            titulo="Reporte de paquetes"
+            descripcion="Ventas de membresías y paquetes compartibles."
+            onCsv={() => {
+              // El PDF calcula y muestra el TOTAL automáticamente; el CSV no,
+              // así que aquí se agrega como fila explícita antes del resumen
+              // (Paquetes vendidos / Paquete más vendido), sin tocar los datos
+              // que usa el PDF.
+              const firstSummaryIdx = packagesDetailRows.findIndex((r) => r.Fecha === '')
+              const totalRow = { Fecha: '', Hora: '', Cliente: 'TOTAL', Paquete: '', Monto: packagesReport.packagesRevenueMxn ?? 0 }
+              const rowsWithTotal = firstSummaryIdx === -1
+                ? [...packagesDetailRows, totalRow]
+                : [...packagesDetailRows.slice(0, firstSummaryIdx), totalRow, ...packagesDetailRows.slice(firstSummaryIdx)]
+              exportCsv('reporte-paquetes', rowsWithTotal, ['Fecha', 'Hora', 'Cliente', 'Paquete', 'Monto'])
+            }}
+            onPdf={() => exportPdf('paquetes', 'Reporte de Paquetes operativo', packagesDetailRows)}
+          />
+          <ReportCard
+            icono="🛒"
+            titulo="Reporte POS"
+            descripcion="Ventas operativas, productos y categorías."
+            onCsv={() => exportCsv('reporte-pos', posDetailRows, ['Fecha', 'Hora', 'Cliente', 'Producto', 'Método', 'Monto'])}
+            onPdf={() => exportPdf('pdv', 'Reporte POS operativo', posDetailRows, true)}
+          />
+          <ReportCard
+            icono="📦"
+            titulo="Reporte de inventario"
+            descripcion="Existencias, entradas y ventas de productos físicos (sin paquetes)."
+            onCsv={() => {
+              if (!inventoryQuery.data) { toast('Sin datos de inventario para exportar.', { icon: '📋' }); return }
+              downloadCsvFromBlocks({
+                blocks: buildInventoryCsvBlocks(inventoryQuery.data),
+                filename: buildReportFilename('reporte-inventario', from, to, 'csv'),
+                emptyMessage: 'No hay datos para exportar.',
+              })
+            }}
+            onPdf={() => {
+              if (!inventoryQuery.data) { toast('Sin datos de inventario para exportar.', { icon: '📋' }); return }
+              const rangeLabel = `${formatDateMx(from)} a ${formatDateMx(to)}`
+              abrirInventarioDetalladoPDF({ titulo: `Reporte de inventario — ${rangeLabel}`, reporte: inventoryQuery.data, periodo: rangeLabel, siteInfo })
+            }}
+          />
+          <ReportCard
+            icono="🔁"
+            titulo="Clientes recurrentes"
+            descripcion="Quién repite compra de paquete y quién no ha vuelto. Ve el historial completo del cliente, sin importar el rango de fechas de arriba."
+            onCsv={() => {
+              if (!clientRetentionQuery.data) { toast('Sin datos de clientes recurrentes para exportar.', { icon: '📋' }); return }
+              exportCsv('reporte-clientes-recurrentes', buildClientRetentionRows(clientRetentionQuery.data), [
+                'Cliente', 'Email', 'Compras de paquete', 'Primera compra', 'Última compra',
+                'Último paquete', 'Días desde vencimiento', 'Estado',
+              ])
+            }}
+            onPdf={() => {
+              if (!clientRetentionQuery.data) { toast('Sin datos de clientes recurrentes para exportar.', { icon: '📋' }); return }
+              abrirReportePDF({
+                tipo: 'clientes_recurrentes',
+                titulo: 'Reporte de Clientes Recurrentes',
+                datos: buildClientRetentionRows(clientRetentionQuery.data),
+                periodo: 'Historial completo de cada cliente',
+                landscape: true,
+                siteInfo,
+              })
+            }}
+          />
+          <ReportCard
+            icono="💰"
+            titulo="Pago de coaches"
+            descripcion="Pago por clase, cupos y asistencia real."
+            onCsv={() => exportCsv('reporte-pago-coaches', coachPaymentsRows, ['Coach', 'Fecha', 'Hora', 'Clase', 'Disciplina', 'Total cupos', 'Cortesía', 'Asistentes reales', 'Pago', 'Estatus'])}
+            onPdf={() => exportPdf('coaches_pagos', 'Pago de Coaches operativo', coachPaymentsRows, true)}
+          />
+          <ReportCard
+            icono="🔝"
+            titulo="Top clases"
+            descripcion="Clases más llenas por rango seleccionado."
+            onCsv={() => exportCsv('reporte-top-clases', topClassesRows, ['Clase', 'Disciplina', 'Reservas', 'Capacidad', 'Ocupación %', 'Ocurrencias'])}
+            onPdf={() => exportPdf('clases', 'Top Clases operativo', topClassesRows, true)}
+          />
+          <ReportCard
+            icono="🧾"
+            titulo="Exportar gastos"
+            descripcion="Detalle de gastos del rango: categoría, descripción, método y monto."
+            onCsv={() => exportCsv('reporte-gastos', gastosDetailRows, ['Fecha', 'Categoría', 'Descripción', 'Método', 'Monto'])}
+            onPdf={() => exportPdf('gastos', 'Reporte de Gastos', gastosDetailRows)}
+          />
+          <ReportCard
+            icono="✂️"
+            titulo="Exportar cortes"
+            descripcion="Detalle por corte: cada venta (con productos y cantidades) y cada gasto, con sus métodos de pago."
+            onCsv={async () => {
+              if (!cashClosingItems.length) { toast('Sin cortes para exportar.', { icon: '📋' }); return }
+              try {
+                const details = await Promise.all(cashClosingItems.map((c) => getCashClosingDetail(c.id)))
+                exportCsv('reporte-cortes', buildCorteDetailedRows(details), [
+                  'Fecha corte', 'Turno', 'Estado corte', 'Tipo', 'Folio / Categoría', 'Cliente / Descripción',
+                  'Producto', 'Cantidad', 'Método', 'Subtotal', 'IVA', 'Total',
+                  'Fondo inicial', 'Efectivo esperado', 'Efectivo contado', 'Diferencia', 'Estado de caja',
+                  'Responsable apertura', 'Hora apertura', 'Responsable cierre', 'Hora cierre', 'Notas',
+                ])
+              } catch {
+                toast.error('No se pudo exportar el CSV de cortes.')
+              }
+            }}
+            onPdf={async () => {
+              if (!cashClosingItems.length) { toast('Sin cortes para exportar.', { icon: '📋' }); return }
+              const ventana = abrirVentanaPDF('Cortes de caja')
+              if (!ventana) { toast.error(MENSAJE_VENTANA_BLOQUEADA); return }
+              try {
+                const details = await Promise.all(cashClosingItems.map((c) => getCashClosingDetail(c.id)))
+                const rangeLabel = `${formatDateMx(from)} a ${formatDateMx(to)}`
+                abrirCortesDetalladoPDF({ titulo: `Cortes de caja — ${rangeLabel}`, cortes: details, siteInfo, ventana })
+              } catch (error) {
+                cerrarVentanaPDF(ventana)
+                toast.error(error?.message || 'No se pudo generar el PDF de cortes. Intenta de nuevo.')
+              }
+            }}
+          />
+        </div>
+      </PanelPestana>
+
+      <PanelPestana id="ventas" idPrefix="reportes" active={seccion === 'ventas'}>
+        <SectionCard title="Reporte financiero" etiqueta={etiquetaRango} subtitle={`Rango ${formatDateMx(from)} a ${formatDateMx(to)}`}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <MetricCard label="Ingresos totales" value={formatMoneyMx(finance.summary.salesTotalMxn)} helper={buildSalesBreakdownLabel(finance.summary)} accent="#22c55e" />
+            <MetricCard label="Gastos totales" value={formatMoneyMx(finance.summary.expensesTotalMxn)} helper="Gastos activos del rango" accent="#ef4444" />
+            <MetricCard label="Utilidad neta" value={formatMoneyMx(finance.summary.netTotalMxn)} helper="Ingresos - gastos" accent={finance.summary.netTotalMxn >= 0 ? '#22c55e' : '#ef4444'} />
+            <MetricCard label="Ticket promedio" value={formatMoneyMx(finance.summary.averageTicketMxn)} helper={`${finance.summary.salesCount} ventas`} accent="var(--text-primary)" />
+          </div>
+
+          <div style={{ marginTop: 22 }}>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>
+              Resumen por producto / paquete
+            </div>
+            {finance.itemSummary.length > 0 ? (
+              <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['Producto / Paquete', 'Tipo', 'Cantidad', 'Ingresos'].map((head) => (
+                      <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {head}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {finance.itemSummary.map((row, idx) => (
+                    <tr key={`${row.itemType}-${row.name}-${idx}`} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                      <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>{row.name}</td>
+                      <td style={{ padding: '10px' }}>{row.itemType === 'package' ? 'Paquete' : 'Producto'}</td>
+                      <td style={{ padding: '10px' }}>{row.quantity}</td>
+                      <td style={{ padding: '10px', fontWeight: 600, color: '#22c55e' }}>{formatMoneyMx(row.revenueMxn)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600 }} colSpan={2}>Total</td>
+                    <td style={{ padding: '10px', fontWeight: 600 }}>{finance.itemSummary.reduce((sum, row) => sum + row.quantity, 0)}</td>
+                    <td style={{ padding: '10px', fontWeight: 600, color: '#22c55e' }}>{formatMoneyMx(finance.itemSummary.reduce((sum, row) => sum + row.revenueMxn, 0))}</td>
+                  </tr>
+                </tbody>
+              </table></div>
+            ) : (
+              <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                No hay productos ni paquetes vendidos para este rango.
+              </div>
+            )}
+          </div>
+
+          <div style={{ marginTop: 24 }}>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>
+              Detalle de ventas y gastos
+            </div>
+            {financeTransactionRows.length > 0 ? (
+              <>
+                <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      {['Fecha', 'Hora', 'Folio', 'Tipo', 'Concepto', 'Producto', 'Método', 'Monto'].map((head) => (
+                        <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          {head}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(financeTransactionsExpanded ? financeTransactionRows : financeTransactionRows.slice(0, 15)).map((row, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                        <td style={{ padding: '8px 10px', fontFamily: 'var(--font-body)', fontSize: 12 }}>{row.Fecha}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12 }}>{row.Hora}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12 }}>{row.Folio}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12, color: row.Tipo === 'Gasto' ? '#f87171' : '#4ade80' }}>{row.Tipo}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12 }}>{row.Concepto}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12 }}>{row.Producto}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12 }}>{row.Método}</td>
+                        <td style={{ padding: '8px 10px', fontSize: 12, fontWeight: 600, color: row.Monto < 0 ? '#f87171' : '#4ade80' }}>{formatMoneyMx(row.Monto)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table></div>
+                {financeTransactionRows.length > 15 && (
+                  <button
+                    type="button"
+                    onClick={() => setFinanceTransactionsExpanded((value) => !value)}
+                    style={{
+                      width: '100%', marginTop: 12, padding: '9px 0',
+                      borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)',
+                      background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.5)',
+                      fontFamily: 'var(--font-body)', fontSize: 13, cursor: 'pointer',
+                    }}
+                  >
+                    {financeTransactionsExpanded ? 'Ver menos' : `Ver ${financeTransactionRows.length - 15} más`}
+                  </button>
+                )}
+              </>
+            ) : (
+              <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                No hay ventas ni gastos para este rango.
+              </div>
+            )}
+          </div>
+        </SectionCard>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16, alignItems: 'start' }}>
+          <SectionCard title="Reporte de paquetes" etiqueta={etiquetaRango} subtitle="Ventas y beneficiarios">
+            {packagesReport.topPackage ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                <MetricCard label="Paquetes vendidos" value={String(packagesReport.packagesSold)} helper={`Ingresos ${formatMoneyMx(packagesReport.packagesRevenueMxn)}`} accent="#22c55e" />
+                <div style={{
+                  background: 'rgba(255,255,255,0.02)',
+                  border: '1px solid rgba(123,31,46,0.2)',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                }}>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
+                    Paquete más vendido
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, color: 'var(--text-primary)' }}>
+                    {packagesReport.topPackage.name || packagesReport.topPackage.displayName || 'Sin nombre'}
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {packagesReport.topPackage.soldCount} ventas · {formatMoneyMx(packagesReport.topPackage.revenueMxn)}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                No hay paquete top para este rango.
+              </div>
+            )}
+          </SectionCard>
+          <SectionCard title="Reporte POS" etiqueta={etiquetaRango} subtitle="Ventas operativas">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+              <MetricCard label="Ventas POS" value={String(pos.salesCount)} helper={`Ticket prom. ${formatMoneyMx(pos.averageTicketMxn)}`} accent="#22c55e" />
+              <MetricCard label="Productos vendidos" value={String(pos.productsSold)} helper={`Ingresos ${formatMoneyMx(pos.productRevenueMxn)}`} accent="#3b82f6" />
+              <MetricCard label="Paquetes vendidos" value={formatMoneyMx(pos.packageRevenueMxn)} helper="Ingresos por membresías" accent="#eab308" />
+              <MetricCard label="Efectivo" value={formatMoneyMx(pos.paymentMethods.cashMxn)} helper={`Tarjeta ${formatMoneyMx(pos.paymentMethods.cardMxn)}`} accent="#ef4444" />
+              <MetricCard label="Mercado Pago" value={formatMoneyMx(pos.paymentMethods.mercadoPagoMxn)} helper="Método de pago" accent="#8b5cf6" />
+            </div>
+            <div style={{ marginTop: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+              Categorías vendidas:
+              {pos.productCategories.length > 0 ? (
+                <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                  {pos.productCategories.map((item) => (
+                    <li key={item.category}>
+                      {item.category} · {item.itemsSold} · {formatMoneyMx(item.totalMxn)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div style={{ marginTop: 6 }}>No hay datos para este rango.</div>
+              )}
+            </div>
+          </SectionCard>
+        </div>
+      </PanelPestana>
+
+      <PanelPestana id="clientes" idPrefix="reportes" active={seccion === 'clientes'}>
+        <SectionCard title="Reporte de usuarios" etiqueta={etiquetaRango} subtitle="Estado de clientes">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
             <MetricCard label="Total clientes" value={String(users.totalClients ?? users.activeClients ?? 0)} helper={`Inactivos ${users.inactiveClients ?? 0}`} accent="#22c55e" />
             <MetricCard label="Con paquete" value={String(users.clientsWithActiveMembership ?? 0)} helper={`Sin paquete ${(users.totalClients ?? users.activeClients ?? 0) - (users.clientsWithActiveMembership ?? 0)}`} accent="#a855f7" />
@@ -944,67 +1363,212 @@ export default function ReportesApiSection({ inPanel = false }) {
             <MetricCard label="Sin créditos" value={String(users.clientsWithoutCredits)} helper="Clientes activos sin saldo" accent="#ef4444" />
           </div>
         </SectionCard>
-
-        <SectionCard title="Reporte de paquetes" subtitle="Ventas y beneficiarios">
-          {packagesReport.topPackage ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <MetricCard label="Paquetes vendidos" value={String(packagesReport.packagesSold)} helper={`Ingresos ${formatMoneyMx(packagesReport.packagesRevenueMxn)}`} accent="#22c55e" />
-              <div style={{
-                background: 'rgba(255,255,255,0.02)',
-                border: '1px solid rgba(123,31,46,0.2)',
-                borderRadius: 10,
-                padding: '12px 14px',
-              }}>
-                <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
-                  Paquete más vendido
-                </div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, color: 'var(--text-primary)' }}>
-                  {packagesReport.topPackage.name || packagesReport.topPackage.displayName || 'Sin nombre'}
-                </div>
-                <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                  {packagesReport.topPackage.soldCount} ventas · {formatMoneyMx(packagesReport.topPackage.revenueMxn)}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-              No hay paquete top para este rango.
-            </div>
-          )}
-        </SectionCard>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <SectionCard title="Reporte POS" subtitle="Ventas operativas">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-            <MetricCard label="Ventas POS" value={String(pos.salesCount)} helper={`Ticket prom. ${formatMoneyMx(pos.averageTicketMxn)}`} accent="#22c55e" />
-            <MetricCard label="Productos vendidos" value={String(pos.productsSold)} helper={`Ingresos ${formatMoneyMx(pos.productRevenueMxn)}`} accent="#3b82f6" />
-            <MetricCard label="Paquetes vendidos" value={formatMoneyMx(pos.packageRevenueMxn)} helper="Ingresos por membresías" accent="#eab308" />
-            <MetricCard label="Efectivo" value={formatMoneyMx(pos.paymentMethods.cashMxn)} helper={`Tarjeta ${formatMoneyMx(pos.paymentMethods.cardMxn)}`} accent="#ef4444" />
-            <MetricCard label="Mercado Pago" value={formatMoneyMx(pos.paymentMethods.mercadoPagoMxn)} helper="Método de pago" accent="#8b5cf6" />
+        <SectionCard title="Clientes recurrentes" etiqueta="Historial completo" subtitle={`Solo clientes con ${clientRetention.summary.minPurchases} o más compras de paquete · "días sin comprar" se cuenta desde que venció su último paquete · en riesgo después de ${clientRetention.riskThresholdDays} días sin renovar`}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 16 }}>
+            <MetricCard label="Con paquete comprado" value={String(clientRetention.summary.clientsWithPackagePurchase)} helper={`${clientRetention.summary.occasionalClients} con 1–${clientRetention.summary.minPurchases - 1} compras no cuentan como recurrentes`} accent="var(--text-primary)" />
+            <MetricCard label="Recurrentes" value={String(clientRetention.summary.recurringClients)} helper={`${clientRetention.summary.minPurchases}+ compras y siguen renovando`} accent="#22c55e" />
+            <MetricCard label="% de recurrencia" value={`${clientRetention.summary.recurrenceRatePct}%`} helper="Recurrentes / con paquete" accent="#3b82f6" />
+            <MetricCard label="En riesgo" value={String(clientRetention.summary.atRiskClients)} helper={`Recurrentes sin renovar en ${clientRetention.riskThresholdDays}+ días`} accent="#ef4444" />
           </div>
-          <div style={{ marginTop: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-            Categorías vendidas:
-            {pos.productCategories.length > 0 ? (
-              <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-                {pos.productCategories.map((item) => (
-                  <li key={item.category}>
-                    {item.category} · {item.itemsSold} · {formatMoneyMx(item.totalMxn)}
-                  </li>
-                ))}
-              </ul>
+
+          <input
+            type="text"
+            value={clientRetentionSearch}
+            onChange={(event) => setClientRetentionSearch(event.target.value)}
+            placeholder="Buscar cliente por nombre o email..."
+            style={{
+              width: '100%',
+              maxWidth: 360,
+              marginBottom: 14,
+              padding: '9px 12px',
+              borderRadius: 8,
+              border: '1px solid var(--neutral-border)',
+              background: 'rgba(255,255,255,0.03)',
+              color: 'var(--text-primary)',
+              fontFamily: 'var(--font-body)',
+              fontSize: 13,
+            }}
+          />
+
+          {(() => {
+            const search = clientRetentionSearch.trim().toLowerCase()
+            const filteredClientRetention = search
+              ? clientRetention.detail.filter((row) =>
+                  row.name.toLowerCase().includes(search) || row.email.toLowerCase().includes(search)
+                )
+              : clientRetention.detail
+            return filteredClientRetention.length > 0 ? (
+            <>
+              <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['Cliente', 'Compras', 'Primera compra', 'Última compra', 'Último paquete', 'Días sin comprar', 'Estado', 'Historial'].map((head) => (
+                      <th
+                        key={head}
+                        title={head === 'Días sin comprar' ? 'Se cuenta a partir de que venció su último paquete, no desde la fecha de compra.' : undefined}
+                        style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em', cursor: head === 'Días sin comprar' ? 'help' : undefined }}
+                      >
+                        {head}{head === 'Días sin comprar' ? ' ⓘ' : ''}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(clientRetentionExpanded ? filteredClientRetention : filteredClientRetention.slice(0, 15)).map((row) => {
+                    const statusStyles = {
+                      recurrente: { background: 'rgba(34,197,94,0.15)', color: '#4ade80' },
+                      en_riesgo: { background: 'rgba(239,68,68,0.15)', color: '#f87171' },
+                      nuevo: { background: 'rgba(234,179,8,0.15)', color: '#fbbf24' },
+                    }
+                    const badgeStyle = statusStyles[row.status] || statusStyles.nuevo
+                    return (
+                      <Fragment key={row.userId}>
+                        <tr style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                          <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                            <div>{row.name}</div>
+                            <small style={{ color: 'var(--text-muted)' }}>{row.email}</small>
+                          </td>
+                          <td style={{ padding: '10px' }}>{row.purchasesCount}</td>
+                          <td style={{ padding: '10px' }}>{formatDateMx(row.firstPurchaseAt)}</td>
+                          <td style={{ padding: '10px' }}>{formatDateMx(row.lastPurchaseAt)}</td>
+                          <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                            {row.lastPackageName ? (
+                              <>
+                                <div>{row.lastPackageName}</div>
+                                <small style={{ color: 'var(--text-muted)' }}>
+                                  {row.lastPackageExpiresAt ? `Vence: ${formatDateMx(row.lastPackageExpiresAt)}` : 'Sin fecha de vencimiento'}
+                                </small>
+                              </>
+                            ) : '—'}
+                          </td>
+                          <td style={{ padding: '10px' }}>{row.daysSinceLastPurchase}</td>
+                          <td style={{ padding: '10px' }}>
+                            <span style={{ padding: '3px 8px', borderRadius: 999, fontSize: 11, ...badgeStyle }}>
+                              {CLIENT_RETENTION_STATUS_LABEL[row.status] || row.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setClientHistoryExpandedId((current) => (current === row.userId ? null : row.userId))}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                border: '1px solid rgba(59,130,246,0.35)',
+                                background: 'rgba(59,130,246,0.08)',
+                                color: '#93c5fd',
+                                fontFamily: 'var(--font-body)',
+                                fontSize: 12,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {clientHistoryExpandedId === row.userId ? 'Ocultar' : 'Ver historial'}
+                            </button>
+                          </td>
+                        </tr>
+                        {clientHistoryExpandedId === row.userId && (
+                          <tr>
+                            <td colSpan={8} style={{ padding: '0 10px 14px' }}>
+                              <div style={{ marginTop: 10, border: '1px solid var(--neutral-border)', borderRadius: 10, overflow: 'hidden' }}>
+                                {clientHistoryQuery.isLoading ? (
+                                  <div style={{ padding: 14, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                                    Cargando historial...
+                                  </div>
+                                ) : clientHistoryQuery.data?.purchases?.length ? (
+                                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                    <thead>
+                                      <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                                        {['Fecha', 'Paquete', 'Monto', 'Origen', 'Folio'].map((head) => (
+                                          <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            {head}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {clientHistoryQuery.data.purchases.map((purchase, idx) => (
+                                        <tr key={idx} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                                          <td style={{ padding: '8px 10px', fontFamily: 'var(--font-body)', fontSize: 12 }}>{formatDateTimeMx(purchase.fecha)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12 }}>{purchase.paquete}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12, fontWeight: 600, color: '#4ade80' }}>{formatMoneyMx(purchase.monto)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12 }}>{purchase.origen === 'mercado_pago' ? 'Online' : 'Punto de venta'}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>{purchase.folio || '—'}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                ) : (
+                                  <div style={{ padding: 14, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                                    Sin compras registradas.
+                                  </div>
+                                )}
+                              </div>
+                              {clientHistoryQuery.data?.courtesies?.length > 0 && (
+                                <div style={{ marginTop: 10, border: '1px solid var(--neutral-border)', borderRadius: 10, overflow: 'hidden' }}>
+                                  <div style={{ padding: '8px 10px', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', background: 'rgba(255,255,255,0.02)' }}>
+                                    🎁 Cortesías otorgadas ({clientHistoryQuery.data.courtesies.length})
+                                  </div>
+                                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                    <thead>
+                                      <tr>
+                                        {['Fecha', 'Cortesía', 'Clases usadas'].map((head) => (
+                                          <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            {head}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {clientHistoryQuery.data.courtesies.map((courtesy, idx) => (
+                                        <tr key={idx} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                                          <td style={{ padding: '8px 10px', fontFamily: 'var(--font-body)', fontSize: 12 }}>{formatDateTimeMx(courtesy.fecha)}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12 }}>{courtesy.paquete}</td>
+                                          <td style={{ padding: '8px 10px', fontSize: 12 }}>{courtesy.clasesUsadas}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                </tbody>
+              </table></div>
+              {filteredClientRetention.length > 15 && (
+                <button
+                  type="button"
+                  onClick={() => setClientRetentionExpanded((value) => !value)}
+                  style={{
+                    width: '100%', marginTop: 12, padding: '9px 0',
+                    borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.5)',
+                    fontFamily: 'var(--font-body)', fontSize: 13, cursor: 'pointer',
+                  }}
+                >
+                  {clientRetentionExpanded ? 'Ver menos' : `Ver ${filteredClientRetention.length - 15} más`}
+                </button>
+              )}
+            </>
             ) : (
-              <div style={{ marginTop: 6 }}>No hay datos para este rango.</div>
-            )}
-          </div>
+              <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                {search ? 'Ningún cliente coincide con la búsqueda.' : 'Ningún cliente ha comprado un paquete todavía.'}
+              </div>
+            )
+          })()}
         </SectionCard>
+      </PanelPestana>
 
-        <SectionCard title="Reporte de coaches" subtitle="Clases, reservas y asistencia">
+      <PanelPestana id="clases" idPrefix="reportes" active={seccion === 'clases'}>
+        <SectionCard title="Reporte de coaches" etiqueta={etiquetaRango} subtitle="Clases, reservas y asistencia">
           <div style={{ marginBottom: 8, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-            Pago de coaches real disponible en sección inferior.
+            El pago a coaches se registra en «Pago al equipo».
           </div>
           {coaches.length > 0 ? (
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
                   {['Coach', 'Clases', 'Reservas', 'Asist.', 'No show', 'Ocupación', 'Disciplina'].map((head) => (
@@ -1027,395 +1591,192 @@ export default function ReportesApiSection({ inPanel = false }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           ) : (
-            <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>No hay datos para este rango.</div>
+            <EmptyState>No hay datos para este rango.</EmptyState>
           )}
         </SectionCard>
-      </div>
-
-      <SectionCard title="Pago de coaches" subtitle={`Rango ${formatDateMx(from)} a ${formatDateMx(to)}`}>
-        {coachPayments.missingRateClasses > 0 && (
-          <div style={{
-            marginBottom: 12,
-            padding: '10px 14px',
-            borderRadius: 8,
-            background: 'rgba(245,158,11,0.08)',
-            border: '1px solid rgba(245,158,11,0.3)',
-            color: '#fbbf24',
-            fontFamily: 'var(--font-body)',
-            fontSize: 13,
-          }}>
-            Hay clases sin tarifa configurada en el tabulador.
-          </div>
-        )}
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 16 }}>
-          <MetricCard label="Coaches" value={String(coachPayments.coachesCount ?? coachPayments.items.length)} helper={`Clases ${coachPayments.classesCount ?? 0}`} accent="#22c55e" />
-          <MetricCard label="Total a pagar" value={formatMoneyMx(coachPayments.totalPayMxn)} helper={`Asistencias ${coachPayments.attendanceCount ?? 0}`} accent="#3b82f6" />
-          <MetricCard label="Clases sin tarifa" value={String(coachPayments.missingRateClasses ?? 0)} helper="Requiere tabulador" accent="#ef4444" />
-        </div>
-
-        {coachPayments.items.length > 0 ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                {['Coach', 'Clases', 'Asist.', 'No show', 'Total a pagar', 'Sin tarifa', 'Detalle'].map((head) => (
-                  <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    {head}
-                  </th>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16, alignItems: 'start' }}>
+          <SectionCard title="Top clases" etiqueta={etiquetaRango} subtitle="Clases más llenas">
+            {topClasses.length > 0 ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {topClasses.map((item) => (
+                  <div key={item.classId ?? item.name} style={{
+                    background: 'rgba(255,255,255,0.02)',
+                    border: '1px solid rgba(59,130,246,0.2)',
+                    borderRadius: 10,
+                    padding: '12px 14px',
+                  }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, color: 'var(--text-primary)' }}>
+                      {item.name}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                      {item.discipline || '—'} · {item.reservationsCount}/{item.capacityTotal} · {item.occupancyPct}%
+                    </div>
+                  </div>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {coachPayments.items.map((coach) => (
-                <Fragment key={coach.coachId ?? coach.name}>
-                  <tr style={{ borderBottom: '1px solid var(--neutral-border)' }}>
-                    <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>{coach.name}</td>
-                    <td style={{ padding: '10px' }}>{coach.classesCount}</td>
-                    <td style={{ padding: '10px' }}>{coach.attendanceCount}</td>
-                    <td style={{ padding: '10px' }}>{coach.noShowCount}</td>
-                    <td style={{ padding: '10px', fontWeight: 600, color: '#22c55e' }}>{formatMoneyMx(coach.totalPayMxn)}</td>
-                    <td style={{ padding: '10px', color: coach.missingRateClasses > 0 ? '#fbbf24' : 'var(--text-primary)' }}>{coach.missingRateClasses}</td>
-                    <td style={{ padding: '10px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setCoachPaymentsExpandedId((current) => (current === coach.coachId ? null : coach.coachId))}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 8,
-                          border: '1px solid rgba(59,130,246,0.35)',
-                          background: 'rgba(59,130,246,0.08)',
-                          color: '#93c5fd',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {coachPaymentsExpandedId === coach.coachId ? 'Ocultar' : 'Ver detalle'}
-                      </button>
-                    </td>
-                  </tr>
-                  {coachPaymentsExpandedId === coach.coachId && (
-                    <tr>
-                      <td colSpan={7} style={{ padding: '0 10px 14px' }}>
-                        <div style={{ marginTop: 10, border: '1px solid var(--neutral-border)', borderRadius: 10, overflow: 'hidden' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead>
-                              <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
-                                {['Fecha', 'Hora', 'Clase', 'Disciplina', 'Asist.', 'Tarifa', 'Pago', 'Estatus'].map((head) => (
-                                  <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                    {head}
-                                  </th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {coach.details.length > 0 ? coach.details.map((detail, index) => (
-                                <tr key={`${coach.coachId ?? coach.name}-${index}`} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
-                                  <td style={{ padding: '8px 10px' }}>{detail.date ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.time ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.className ?? 'Clase'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.discipline ?? '—'}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.attendees ?? 0}</td>
-                                  <td style={{ padding: '8px 10px' }}>{formatMoneyMx(detail.rateMxn)}</td>
-                                  <td style={{ padding: '8px 10px', fontWeight: 600, color: detail.status === 'missing_rate' ? '#fbbf24' : '#22c55e' }}>{formatMoneyMx(detail.payMxn)}</td>
-                                  <td style={{ padding: '8px 10px' }}>{detail.status === 'missing_rate' ? 'missing_rate' : 'calculated'}</td>
-                                </tr>
-                              )) : (
-                                <tr>
-                                  <td colSpan={8} style={{ padding: '12px 10px', color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                                    Sin detalle para este coach.
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
+              </div>
+            ) : (
+              <EmptyState>No hay datos para este rango.</EmptyState>
+            )}
+          </SectionCard>
+          <SectionCard title="Ocupación por disciplina" etiqueta={etiquetaRango} subtitle="Reservas y capacidad">
+            {occupancy.length > 0 ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {occupancy.map((item) => (
+                  <div key={item.discipline} style={{
+                    background: 'rgba(255,255,255,0.02)',
+                    border: '1px solid rgba(123,31,46,0.2)',
+                    borderRadius: 10,
+                    padding: '12px 14px',
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 6 }}>
+                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)' }}>{item.discipline}</span>
+                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{item.occupancyPct}%</span>
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {item.occurrencesCount} ocurrencias · {item.reservationsCount} reservas · {item.capacityTotal} capacidad
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState>No hay datos para este rango.</EmptyState>
+            )}
+          </SectionCard>
+        </div>
+      </PanelPestana>
+
+      <PanelPestana id="inventario" idPrefix="reportes" active={seccion === 'inventario'}>
+        <SectionCard title="Reporte de inventario" etiqueta={etiquetaRango} subtitle={`Rango ${formatDateMx(from)} a ${formatDateMx(to)}`}>
+          {inventory.reliabilityWarning && (
+            <div style={{
+              marginBottom: 12,
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: 'rgba(245,158,11,0.08)',
+              border: '1px solid rgba(245,158,11,0.3)',
+              color: '#fbbf24',
+              fontFamily: 'var(--font-body)',
+              fontSize: 13,
+            }}>
+              {inventory.reliabilityWarning}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 16 }}>
+            <MetricCard label="Productos activos" value={String(inventory.summary.activeProducts)} helper={`Con entradas ${inventory.summary.productsWithEntries}`} accent="#22c55e" />
+            <MetricCard label="Unidades vendidas" value={String(inventory.summary.unitsSold)} helper="En el rango seleccionado" accent="#3b82f6" />
+            <MetricCard label="Existencia actual" value={String(inventory.summary.currentStockTotal)} helper="Suma de todos los productos" accent="var(--text-primary)" />
+          </div>
+
+          {inventory.detail.length > 0 ? (
+            <div style={{ overflowX: 'auto', maxWidth: '100%' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  {['SKU', 'Producto', 'Stock inicial', 'Reabastecido', 'Ajustes', 'Vendidos', 'Stock actual', 'Estatus', 'Historial'].map((head) => (
+                    <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {inventory.detail.map((item) => (
+                  <Fragment key={item.productId}>
+                    <tr style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                      <td style={{ padding: '10px', fontFamily: 'var(--font-body)', fontSize: 13 }}>{item.sku}</td>
+                      <td style={{ padding: '10px' }}>{item.name}</td>
+                      <td style={{ padding: '10px' }}>{item.stockInicial}</td>
+                      <td style={{ padding: '10px', color: item.entradas > 0 ? '#22c55e' : 'var(--text-primary)' }}>{item.entradas}</td>
+                      <td style={{ padding: '10px', color: item.ajustes !== 0 ? '#eab308' : 'var(--text-primary)' }}>{item.ajustes}</td>
+                      <td style={{ padding: '10px' }}>{item.vendidos}</td>
+                      <td style={{ padding: '10px', fontWeight: 600 }}>{item.stockActual}</td>
+                      <td style={{ padding: '10px' }}>
+                        <span style={{
+                          padding: '3px 8px',
+                          borderRadius: 999,
+                          fontSize: 11,
+                          background: item.estatus === 'Agotado' ? 'rgba(239,68,68,0.15)' : item.estatus === 'Bajo stock' ? 'rgba(245,158,11,0.15)' : 'rgba(34,197,94,0.15)',
+                          color: item.estatus === 'Agotado' ? '#f87171' : item.estatus === 'Bajo stock' ? '#fbbf24' : '#4ade80',
+                        }}>
+                          {item.estatus}
+                        </span>
+                      </td>
+                      <td style={{ padding: '10px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setInventoryHistoryExpandedId((current) => (current === item.productId ? null : item.productId))}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: 8,
+                            border: '1px solid rgba(59,130,246,0.35)',
+                            background: 'rgba(59,130,246,0.08)',
+                            color: '#93c5fd',
+                            fontFamily: 'var(--font-body)',
+                            fontSize: 12,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {inventoryHistoryExpandedId === item.productId ? 'Ocultar' : 'Ver historial'}
+                        </button>
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <EmptyState>No hay datos de pago de coaches para este rango.</EmptyState>
-        )}
-      </SectionCard>
-
-      {canReadPayTable && (
-      <SectionCard title="Tabulador de pagos por clase" subtitle="Disciplina, Rango y Pago">
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-          <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-            {payTableItems.length} rangos configurados
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => exportCsv('tabulador-pagos', payTableRows, ['Disciplina', 'Mín', 'Máx', 'Pago MXN', 'Estado'])}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid rgba(59,130,246,0.35)',
-                background: 'rgba(59,130,246,0.08)',
-                color: '#93c5fd',
-                fontFamily: 'var(--font-body)',
-                fontSize: 12,
-                cursor: 'pointer',
-                fontWeight: 600,
-              }}
-            >
-              CSV
-            </button>
-            {canManagePayTable && (
-            <button
-              type="button"
-              onClick={() => openPayTableEditor()}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 8,
-                border: '1px solid #7B1E22',
-                background: 'rgba(123,30,34,0.12)',
-                color: '#E8A4AD',
-                fontFamily: 'var(--font-body)',
-                fontSize: 12,
-                cursor: 'pointer',
-                fontWeight: 600,
-              }}
-            >
-              Nuevo rango
-            </button>
-            )}
-          </div>
-        </div>
-
-        {payTableEditorOpen && (
-          <div style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: 'rgba(255,255,255,0.02)', border: '1px solid var(--neutral-border)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-              {[
-                ['discipline', 'Disciplina', 'text'],
-                ['minAttendees', 'Mín asistentes', 'number'],
-                ['maxAttendees', 'Máx asistentes', 'number'],
-                ['payMxn', 'Pago MXN', 'number'],
-              ].map(([key, labelInput, type]) => (
-                <label key={key} style={{ display: 'grid', gap: 6, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
-                  <span>{labelInput}</span>
-                  <input
-                    type={type}
-                    value={payTableForm[key]}
-                    onChange={(event) => setPayTableForm((current) => ({ ...current, [key]: event.target.value }))}
-                    style={{
-                      width: '100%',
-                      padding: '9px 10px',
-                      borderRadius: 8,
-                      border: '1px solid var(--neutral-border)',
-                      background: '#1E1014',
-                      color: 'var(--text-primary)',
-                      fontFamily: 'var(--font-body)',
-                      fontSize: 13,
-                    }}
-                  />
-                </label>
-              ))}
-              <label style={{ display: 'grid', gap: 6, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
-                <span>Estado</span>
-                <select
-                  value={payTableForm.isActive ? 'active' : 'inactive'}
-                  onChange={(event) => setPayTableForm((current) => ({ ...current, isActive: event.target.value === 'active' }))}
-                  style={{
-                    width: '100%',
-                    padding: '9px 10px',
-                    borderRadius: 8,
-                    border: '1px solid var(--neutral-border)',
-                    background: '#1E1014',
-                    color: 'var(--text-primary)',
-                    fontFamily: 'var(--font-body)',
-                    fontSize: 13,
-                  }}
-                >
-                  <option value="active">Activo</option>
-                  <option value="inactive">Inactivo</option>
-                </select>
-              </label>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-              <button
-                type="button"
-                onClick={closePayTableEditor}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  border: '1px solid var(--neutral-border)',
-                  background: 'transparent',
-                  color: 'var(--text-muted)',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={savePayTable}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #22c55e44',
-                  background: '#1a472a',
-                  color: '#22c55e',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                Guardar
-              </button>
-            </div>
-          </div>
-        )}
-
-        {payTableItems.length > 0 ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                {['Disciplina', 'Mín', 'Máx', 'Pago MXN', 'Estado', 'Acciones'].map((head) => (
-                  <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    {head}
-                  </th>
+                    {inventoryHistoryExpandedId === item.productId && (
+                      <tr>
+                        <td colSpan={9} style={{ padding: '0 10px 14px' }}>
+                          <div style={{ marginTop: 10, border: '1px solid var(--neutral-border)', borderRadius: 10, overflow: 'hidden' }}>
+                            {inventoryHistoryQuery.isLoading ? (
+                              <div style={{ padding: 14, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                                Cargando historial...
+                              </div>
+                            ) : inventoryHistoryQuery.data?.movements?.length ? (
+                              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                                <thead>
+                                  <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                                    {['Fecha', 'Movimiento', 'Cantidad', 'Saldo', 'Motivo / Venta'].map((head) => (
+                                      <th key={head} style={{ textAlign: 'left', fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)', padding: '8px 10px', borderBottom: '1px solid var(--neutral-border)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                        {head}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {inventoryHistoryQuery.data.movements.map((movimiento, idx) => (
+                                    <tr key={idx} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
+                                      <td style={{ padding: '8px 10px', fontFamily: 'var(--font-body)', fontSize: 12 }}>{formatDateTimeMx(movimiento.fecha)}</td>
+                                      <td style={{ padding: '8px 10px', fontSize: 12 }}>{movimiento.etiqueta}</td>
+                                      <td style={{ padding: '8px 10px', fontSize: 12, color: movimiento.cantidad >= 0 ? '#4ade80' : '#f87171', fontWeight: 600 }}>
+                                        {movimiento.cantidad > 0 ? `+${movimiento.cantidad}` : movimiento.cantidad}
+                                      </td>
+                                      <td style={{ padding: '8px 10px', fontSize: 12 }}>{movimiento.saldo}</td>
+                                      <td style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+                                        {movimiento.ventaFolio ? `Venta ${movimiento.ventaFolio}` : (movimiento.motivo || '—')}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            ) : (
+                              <div style={{ padding: 14, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                                Sin movimientos en este rango.
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {payTableItems.map((item) => (
-                <tr key={item.id ?? `${item.discipline}-${item.minAttendees}-${item.maxAttendees}`} style={{ borderBottom: '1px solid var(--neutral-border)' }}>
-                  <td style={{ padding: '10px' }}>{item.discipline}</td>
-                  <td style={{ padding: '10px' }}>{item.minAttendees}</td>
-                  <td style={{ padding: '10px' }}>{item.maxAttendees}</td>
-                  <td style={{ padding: '10px', color: '#22c55e', fontWeight: 600 }}>{formatMoneyMx(item.payMxn)}</td>
-                  <td style={{ padding: '10px' }}>
-                    <Badge color={item.isActive ? 'green' : 'yellow'}>{item.isActive ? 'Activo' : 'Inactivo'}</Badge>
-                  </td>
-                  <td style={{ padding: '10px' }}>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {canManagePayTable && (
-                      <button
-                        type="button"
-                        onClick={() => openPayTableEditor(item)}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 8,
-                          border: '1px solid var(--neutral-border)',
-                          background: 'transparent',
-                          color: 'var(--text-primary)',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Editar
-                      </button>
-                      )}
-                      {canManagePayTable && (
-                      <button
-                        type="button"
-                        onClick={() => togglePayTableActive(item)}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 8,
-                          border: '1px solid rgba(245,158,11,0.35)',
-                          background: 'rgba(245,158,11,0.08)',
-                          color: '#fbbf24',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {item.isActive ? 'Desactivar' : 'Activar'}
-                      </button>
-                      )}
-                      {canManagePayTable && (
-                      <button
-                        type="button"
-                        onClick={() => deletePayTable(item)}
-                        style={{
-                          padding: '6px 10px',
-                          borderRadius: 8,
-                          border: '1px solid rgba(239,68,68,0.35)',
-                          background: 'rgba(239,68,68,0.08)',
-                          color: '#fca5a5',
-                          fontFamily: 'var(--font-body)',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Eliminar
-                      </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <EmptyState>Sin rangos de tabulador para este rango.</EmptyState>
-        )}
-      </SectionCard>
-      )}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
-        <SectionCard title="Top clases" subtitle="Clases más llenas">
-          {topClasses.length > 0 ? (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {topClasses.map((item) => (
-                <div key={item.classId ?? item.name} style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid rgba(59,130,246,0.2)',
-                  borderRadius: 10,
-                  padding: '12px 14px',
-                }}>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, color: 'var(--text-primary)' }}>
-                    {item.name}
-                  </div>
-                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                    {item.discipline || '—'} · {item.reservationsCount}/{item.capacityTotal} · {item.occupancyPct}%
-                  </div>
-                </div>
-              ))}
-            </div>
+              </tbody>
+            </table></div>
           ) : (
-            <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>No hay datos para este rango.</div>
+            <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+              No hay datos de inventario para este rango.
+            </div>
           )}
         </SectionCard>
-
-        <SectionCard title="Ocupación por disciplina" subtitle="Reservas y capacidad">
-          {occupancy.length > 0 ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {occupancy.map((item) => (
-                <div key={item.discipline} style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid rgba(123,31,46,0.2)',
-                  borderRadius: 10,
-                  padding: '12px 14px',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 6 }}>
-                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)' }}>{item.discipline}</span>
-                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{item.occupancyPct}%</span>
-                  </div>
-                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
-                    {item.occurrencesCount} ocurrencias · {item.reservationsCount} reservas · {item.capacityTotal} capacidad
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 13 }}>No hay datos para este rango.</div>
-          )}
-        </SectionCard>
-      </div>
+      </PanelPestana>
     </div>
   )
 }

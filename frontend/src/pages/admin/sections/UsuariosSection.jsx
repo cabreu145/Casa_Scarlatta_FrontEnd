@@ -2,6 +2,16 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import styles from '../AdminPanel.module.css'
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+// «2026-06-11» → «11 jun 2026» (sin pasar por Date para no correr el día por zona horaria).
+function formatFechaRegistro(valor) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor ?? ''))
+  if (!match) return '-'
+  const mes = MESES_CORTOS[Number(match[2]) - 1]
+  return mes ? `${Number(match[3])} ${mes} ${match[1]}` : '-'
+}
+
 function Tag({ color, children }) {
   const cls = {
     green: styles.tagGreen,
@@ -103,7 +113,7 @@ export default function UsuariosSection({
               value={usersSearch}
               onChange={(event) => setUsersSearch(event.target.value)}
             />
-            {['Todos', 'Con paquete', 'Sin paquete', 'Por vencer'].map((filter) => (
+            {['Todos', 'Con paquete', 'Sin paquete', 'Por vencer', 'Pago pendiente'].map((filter) => (
               <button
                 key={filter}
                 className={`${styles.filterChip}${usersFilter === filter ? ` ${styles.active}` : ''}`}
@@ -145,18 +155,21 @@ export default function UsuariosSection({
               <tr>
                 {userSelectMode && <th style={{ width: 36 }} />}
                 <th>Usuario</th>
+                <th>Registro</th>
                 <th>Paquete</th>
                 <th>Creditos</th>
                 <th>Vencimiento</th>
+                <th>Dias sin renovar</th>
                 <th>Ultima visita</th>
                 <th>Reservas</th>
+                <th>Canceladas</th>
                 <th>Estado</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {!isLoading && usuariosVisibles.length === 0 && (
-                <tr><td colSpan={userSelectMode ? 9 : 8}>No hay clientes para estos filtros.</td></tr>
+                <tr><td colSpan={userSelectMode ? 12 : 11}>No hay clientes para estos filtros.</td></tr>
               )}
               {usuariosVisibles.map((client) => {
                 const selected = userSelectedIds.has(client.id)
@@ -186,11 +199,17 @@ export default function UsuariosSection({
                         </div>
                       </div>
                     </td>
+                    <td style={{ whiteSpace: 'nowrap' }} title={client.createdAtEstimated ? 'Fecha aproximada: primera actividad registrada del cliente' : undefined}>
+                      {formatFechaRegistro(client.createdAt)}
+                      {client.createdAt && client.createdAtEstimated && <small style={{ display: 'block', opacity: 0.7 }}>aprox.</small>}
+                    </td>
                     <td>{client.paquete || '-'}</td>
                     <td>{client.creditsBalance ?? client.clasesPaquete ?? 0}</td>
                     <td>{client.activeMembership?.expiresAt ?? client.paqueteInfo?.fechaVencimiento ?? '-'}</td>
+                    <td>{client.daysSinceExpired != null ? `${client.daysSinceExpired} dias` : '-'}</td>
                     <td>{client.lastVisit ?? '-'}</td>
                     <td>{client.reservationsCount ?? '-'}</td>
+                    <td>{client.cancelledReservationsCount ?? '-'}</td>
                     <td><Tag color={statusColor}>{statusLabel}</Tag></td>
                     <td>
                       {!userSelectMode && (

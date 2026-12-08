@@ -31,6 +31,9 @@ export const queryKeys = {
   payments: {
     status: (externalReference) => ['payments', 'status', externalReference],
   },
+  adminClientPayments: (clientId, params = {}) => ['admin', 'clients', clientId, 'payments', params],
+  adminClientMembershipCreditLedger: (clientId, membershipId, params = {}) =>
+    ['admin', 'clients', clientId, 'memberships', membershipId, 'creditLedger', params],
   coachAgenda: {
     me: (params = {}) => ['coachAgenda', 'me', params],
   },
@@ -94,6 +97,7 @@ export const queryKeys = {
   posSaleTicket: (saleId) => ['admin', 'pos', 'sales', saleId, 'ticket'],
   cashClosings: {
     today: ['cashClosings', 'today'],
+    shiftSummary: (params = {}) => ['cashClosings', 'shiftSummary', params],
     list: (params = {}) => ['cashClosings', 'list', params],
     detail: (id) => ['cashClosings', 'detail', id],
   },
@@ -115,6 +119,10 @@ export const queryKeys = {
     users: (params = {}) => ['reports', 'users', params],
     packages: (params = {}) => ['reports', 'packages', params],
     pos: (params = {}) => ['reports', 'pos', params],
+    inventory: (params = {}) => ['reports', 'inventory', params],
+    inventoryHistory: (productId, params = {}) => ['reports', 'inventoryHistory', productId, params],
+    clientRetention: (params = {}) => ['reports', 'clientRetention', params],
+    clientPackageHistory: (userId) => ['reports', 'clientPackageHistory', userId],
     coaches: (params = {}) => ['reports', 'coaches', params],
     coachesPayments: (params = {}) => ['reports', 'coachesPayments', params],
     coachPayments: (params = {}) => ['reports', 'coachesPayments', params],

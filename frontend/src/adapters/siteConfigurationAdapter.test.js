@@ -67,13 +67,14 @@ describe('siteConfigurationAdapter', () => {
       carouselNosotros: [`${BASE_URL}/media/site/team.webp`],
     })
 
+    // El backend recibe { type, src, youtubeId } y rutas propias relativas (/media/…).
     expect(result).toEqual({
-      imagenStryde: `${BASE_URL}/media/site/stryde.webp`,
+      imagenStryde: '/media/site/stryde.webp',
       carouselHero: [
-        { tipo: 'imagen', url: '/media/site/hero.webp' },
-        { tipo: 'video', videoId: 'youtube-id', start: 8 },
+        { type: 'image', src: '/media/site/hero.webp' },
+        { type: 'youtube', youtubeId: 'youtube-id', src: '' },
       ],
-      carouselNosotros: [`${BASE_URL}/media/site/team.webp`],
+      carouselNosotros: [{ type: 'image', src: '/media/site/team.webp' }],
     })
     expect(result.telefono).toBeUndefined()
   })

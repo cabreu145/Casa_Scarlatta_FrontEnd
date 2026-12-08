@@ -55,6 +55,26 @@ export function mapBackendProductsToFrontend(items = []) {
   return (Array.isArray(items) ? items : []).map(mapBackendProductToFrontend)
 }
 
+function mapBackendStockMovement(movement) {
+  if (!movement) return null
+  return {
+    id: movement.id ?? null,
+    movementType: movement.movement_type ?? movement.movementType ?? '',
+    qty: toNumber(movement.qty, 0),
+    reason: movement.reason ?? null,
+    createdAt: movement.created_at ?? movement.createdAt ?? null,
+  }
+}
+
+export function mapBackendStockChangeToFrontend(payload = {}) {
+  return {
+    ...mapBackendProductToFrontend(payload),
+    movement: mapBackendStockMovement(payload.movement),
+    changed: Boolean(payload.changed),
+    message: payload.message ?? null,
+  }
+}
+
 function mapSaleItem(item = {}) {
   const quantity = Math.max(1, toNumber(item.quantity ?? 1, 1))
   const unitPriceMxn = toNumber(item.unit_price_mxn ?? item.unitPriceMxn ?? item.price_mxn ?? item.price ?? 0, 0)
@@ -114,6 +134,8 @@ export function mapBackendSaleToFrontend(item = {}) {
     public_ticket_url: item.public_ticket_url ?? item.publicTicketUrl ?? null,
     publicTicketImageUrl: item.public_ticket_image_url ?? item.publicTicketImageUrl ?? null,
     public_ticket_image_url: item.public_ticket_image_url ?? item.publicTicketImageUrl ?? null,
+    cancelReason: normalizeString(item.cancel_reason ?? item.cancelReason ?? '', ''),
+    cancelledAt: item.cancelled_at ?? item.cancelledAt ?? null,
     items: Array.isArray(item.items) ? item.items.map(mapSaleItem) : [],
     raw: item,
   }

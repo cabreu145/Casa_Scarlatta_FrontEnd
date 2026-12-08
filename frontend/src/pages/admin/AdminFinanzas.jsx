@@ -161,7 +161,7 @@ function KpiCard({ label, valor, sub, crecimiento, color, icono, onClick, activo
         </div>
         {icono && <span style={{ fontSize: 18, opacity: 0.7 }}>{icono}</span>}
       </div>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, color: color || 'var(--text-primary)', lineHeight: 1, marginBottom: 8 }}>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 1.6vw + 12px, 28px)', color: color || 'var(--text-primary)', lineHeight: 1.1, marginBottom: 8, overflowWrap: 'anywhere' }}>
         {valor}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

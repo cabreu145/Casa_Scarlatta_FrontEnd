@@ -927,7 +927,7 @@ export function ReportesSection({ inPanel = false }) {
                 { label: 'Nuevos mes',    val: nuevosEsteMes.length, color: 'var(--brand-wine)' },
               ].map(({ label, val, color }) => (
                 <div key={label}>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 26, color, lineHeight: 1 }}>{val}</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 1.4vw + 12px, 26px)', color, lineHeight: 1.1, overflowWrap: 'anywhere' }}>{val}</div>
                   <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
                 </div>
               ))}

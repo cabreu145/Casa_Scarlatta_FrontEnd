@@ -18,7 +18,10 @@ export default function PasswordInput({ className, style, wrapperStyle, ...props
         tabIndex={-1}
         style={{
           position: 'absolute',
-          right: 12,
+          right: 2,
+          width: 44,
+          height: 44,
+          justifyContent: 'center',
           background: 'none',
           border: 'none',
           cursor: 'pointer',

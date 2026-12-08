@@ -21,7 +21,7 @@ import { useFinancialStateStore } from '@/stores/financialStateStore'
 import { reservarClase, cancelarReserva } from '@/services/reservasService'
 import { editarPerfilService }            from '@/services/usuariosService'
 import { getPublicClassesByDate, getReservationOccurrenceDate, isPublished } from '@/services/classService'
-import { clearOccurrencesInflightCache, getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
+import { getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
 import { logListaEsperaUnirse, logListaEsperaSalir } from '@/services/actividadService'
 import {
   hoyLocal,
@@ -29,6 +29,7 @@ import {
   buildWeek, weekRangeLabel, formatHour, formatFechaISO,
 } from '@/utils/formatters'
 import { formatClassDate, getClassDisplayDate, getClassDisplayTime, getClassTimeToken } from '@/utils/classSchedule'
+import { resolveCoachId, resolveCoachNombre } from '@/utils/resolveClassCoach'
 import s from './ClientPanel.module.css'
 import MisClasesCard from './MisClasesCard'
 import ClassCard from './ClassCard'
@@ -42,6 +43,10 @@ import { normalizeDiscipline } from '@/utils/discipline'
 import PaginationControls from '@/components/ui/PaginationControls'
 import { clampPage, paginateArray } from '@/utils/paginationUtils'
 import CoachAvatar from '@/components/common/CoachAvatar'
+import MenuPerfil from '@/components/common/MenuPerfil'
+import SeguridadCuenta from './SeguridadCuenta'
+import pp from './PerfilPremium.module.css'
+import CreditMovementsGroupedList from '@/components/financial/CreditMovementsGroupedList'
 import NotificationsPanel from '@/components/layout/NotificationsPanel'
 import {
   formatPackagePriceLabel,
@@ -74,8 +79,8 @@ const SECTION_META = {
   inicio:   { title: 'Inicio',             sub: 'Jueves, 24 de abril · Casa Scarlatta' },
   clases:   { title: 'Mis Clases',         sub: 'Clases reservadas'                    },
   reservar: { title: 'Reservar Clase',     sub: 'Clases disponibles esta semana'       },
-  perfil:   { title: 'Mi Perfil',          sub: 'Información personal'                 },
-  pagos:    { title: 'Paquetes & Pagos',   sub: 'Plan actual y transacciones'          },
+  perfil:   { title: 'Mi Perfil',          sub: 'Gestiona tu información personal'      },
+  pagos:    { title: 'Paquetes & Pagos',   sub: 'Administra tu plan y revisa tus pagos' },
 }
 
 // â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -197,13 +202,22 @@ export default function ClientPanel() {
   const queryClient = useQueryClient()
   const sectionQuery = new URLSearchParams(location.search).get('section')
   const packageIdQuery = new URLSearchParams(location.search).get('packageId')
+  const noPromoQuery = new URLSearchParams(location.search).get('noPromo') === 'true'
   const [activeSection, setActiveSection] = useState(sectionQuery === 'pagos' ? 'pagos' : 'inicio')
   const [financialHistoryPage, setFinancialHistoryPage] = useState(1)
+  const [loadedCreditMovements, setLoadedCreditMovements] = useState([])
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const membershipPackagesQuery = useMembershipPackagesQuery({ enabled: useApiFinancialState && activeSection === 'pagos' })
   const financialStateQuery = useMyFinancialStateQuery({ enabled: useApiFinancialState && usuario?.rol === 'cliente' })
+  const apiFinancialState = financialStateQuery.data ?? null
   const membershipsQuery = useMyMembershipsQuery({ enabled: useApiFinancialState && activeSection === 'pagos' && usuario?.rol === 'cliente' })
-  const creditMovementsQuery = useMyCreditMovementsQuery({ page: financialHistoryPage, pageSize: 8, enabled: useApiFinancialState && usuario?.rol === 'cliente' })
+  const activeMembershipId = apiFinancialState?.activeMembership?.membershipId ?? apiFinancialState?.activeMembership?.id ?? null
+  const creditMovementsQuery = useMyCreditMovementsQuery({
+    page: financialHistoryPage,
+    pageSize: 8,
+    membershipId: activeMembershipId,
+    enabled: useApiFinancialState && activeSection === 'pagos' && usuario?.rol === 'cliente' && Boolean(activeMembershipId),
+  })
   const notificationsQuery = useNotificationsQuery({
     page: 1,
     pageSize: 5,
@@ -213,7 +227,6 @@ export default function ClientPanel() {
   const [shareMembershipEmail, setShareMembershipEmail] = useState('')
   const [shareMembershipSubmitting, setShareMembershipSubmitting] = useState(false)
   const addMyMembershipBeneficiaryMutation = useAddMyMembershipBeneficiaryMutation()
-  const apiFinancialState = financialStateQuery.data ?? null
   const apiMembershipPackages = membershipPackagesQuery.data ?? []
   const apiMemberships = membershipsQuery.data ?? []
   const apiCreditMovementsPage = useMemo(
@@ -222,7 +235,7 @@ export default function ClientPanel() {
       page: creditMovementsQuery.data?.page ?? financialHistoryPage,
       pageSize: creditMovementsQuery.data?.pageSize ?? 8,
       total: creditMovementsQuery.data?.total ?? 0,
-      totalPages: creditMovementsQuery.data?.totalPages ?? 1,
+      totalPages: Math.max(1, Math.ceil((creditMovementsQuery.data?.total ?? 0) / (creditMovementsQuery.data?.pageSize ?? 8))),
       isLoading: creditMovementsQuery.isLoading,
       error: creditMovementsQuery.error,
     }),
@@ -254,10 +267,12 @@ export default function ClientPanel() {
   const [resDayIdx,  setResDayIdx]  = useState(0)
   const [misClasesStatusFilter, setMisClasesStatusFilter] = useState('all')
   const [pagoModal, setPagoModal] = useState(null)
+  const [noPromoModal, setNoPromoModal] = useState(false)
   const [seatSelectorClass, setSeatSelectorClass] = useState(null)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   //const sectionQuery = new URLSearchParams(location.search).get('section')
   const [occurrencesByClass, setOccurrencesByClass] = useState({})
+  const [isLoadingOccurrences, setIsLoadingOccurrences] = useState(false)
   const [financialRefreshTick, setFinancialRefreshTick] = useState(0)
   const [misClasesPage, setMisClasesPage] = useState(1)
   const [apiCreditMovementsPageLegacy, setApiCreditMovementsPageLegacy] = useState({
@@ -271,6 +286,7 @@ export default function ClientPanel() {
   })
   const weekDays = useMemo(() => buildWeek(weekOff), [weekOff])
   const resWeekDays = useMemo(() => buildWeek(resWeekOff), [resWeekOff])
+  const selectedReservarDay = resWeekDays[resDayIdx] ?? null
   const [selectedPackageId, setSelectedPackageId] = useState(packageIdQuery ?? null)
   const misClasesApiFilters = useMemo(
     () => buildMisClasesApiFilters(misClasesStatusFilter, weekDays),
@@ -301,7 +317,7 @@ export default function ClientPanel() {
     if (useApiFinancialState) {
       queryClient.invalidateQueries({ queryKey: queryKeys.myFinancialState })
       queryClient.invalidateQueries({ queryKey: queryKeys.myMemberships })
-      queryClient.invalidateQueries({ queryKey: queryKeys.myCreditMovements({ page: financialHistoryPage, pageSize: 8 }) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.myCreditMovements() })
       queryClient.invalidateQueries({ queryKey: queryKeys.myPayments() })
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list() })
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications.unreadCount() })
@@ -310,8 +326,27 @@ export default function ClientPanel() {
     }
     setFinancialRefreshTick((tick) => tick + 1)
   }, [financialHistoryPage, queryClient, useApiFinancialState])
+
+  useEffect(() => {
+    setFinancialHistoryPage(1)
+    setLoadedCreditMovements([])
+  }, [activeMembershipId])
+
+  useEffect(() => {
+    const incoming = creditMovementsQuery.data?.items
+    if (!Array.isArray(incoming)) return
+    setLoadedCreditMovements((current) => {
+      const unique = new Map()
+      if (financialHistoryPage > 1) {
+        current.forEach((movement) => unique.set(String(movement.movementId ?? movement.id), movement))
+      }
+      incoming.forEach((movement) => unique.set(String(movement.movementId ?? movement.id), movement))
+      return [...unique.values()]
+    })
+  }, [creditMovementsQuery.data?.items, financialHistoryPage])
   const apiClassIdsSignature = useMemo(
     () => clases
+      .filter(isPublished)
       .map((c) => c?.id)
       .filter((id) => id !== null && id !== undefined)
       .map((id) => String(id))
@@ -322,13 +357,12 @@ export default function ClientPanel() {
   )
   const refreshReservarSection = useCallback(async () => {
     if (!useApiClasses || activeSection !== 'reservar' || !clases.length) return
-    const from = resWeekDays[0]?.isoDate
-    const to = resWeekDays[resWeekDays.length - 1]?.isoDate
-    if (!from || !to) return
-    const classIds = Array.from(new Set(clases.map((c) => c.id)))
-    const data = await getOccurrencesForDateRangeApi(classIds, { from, to })
+    const selectedDate = selectedReservarDay?.isoDate
+    if (!selectedDate) return
+    const classIds = Array.from(new Set(clases.filter(isPublished).map((c) => c.id)))
+    const data = await getOccurrencesForDateRangeApi(classIds, { from: selectedDate, to: selectedDate })
     setOccurrencesByClass(data ?? {})
-  }, [activeSection, clases, resWeekDays, useApiClasses])
+  }, [activeSection, clases, selectedReservarDay?.isoDate, useApiClasses])
 
   useEffect(() => {
     document.body.style.overflow = isSidebarOpen ? 'hidden' : ''
@@ -416,33 +450,39 @@ export default function ClientPanel() {
       if (activeSection !== 'reservar') setOccurrencesByClass({})
       return
     }
-    const from = resWeekDays[0]?.isoDate
-    const to = resWeekDays[resWeekDays.length - 1]?.isoDate
-    if (!from || !to) return
+    const selectedDate = selectedReservarDay?.isoDate
+    if (!selectedDate) return
+    setIsLoadingOccurrences(true)
     let active = true
     let controller = new AbortController()
-    const classIds = Array.from(new Set(clases.map((c) => c.id)))
+    const classIds = Array.from(new Set(clases.filter(isPublished).map((c) => c.id)))
     const fetchOccurrences = async () => {
       controller.abort()
       controller = new AbortController()
       try {
-        const data = await getOccurrencesForDateRangeApi(classIds, { from, to, signal: controller.signal })
-        if (active) setOccurrencesByClass(data)
+        const data = await getOccurrencesForDateRangeApi(classIds, { from: selectedDate, to: selectedDate, signal: controller.signal })
+        if (active) { setOccurrencesByClass(data); setIsLoadingOccurrences(false) }
       } catch (err) {
         if (err?.name === 'AbortError') return
+        if (active) setIsLoadingOccurrences(false)
       }
     }
     fetchOccurrences().catch(() => {})
     return () => {
       active = false
       controller.abort()
-      clearOccurrencesInflightCache()
     }
-  }, [activeSection, apiClassIdsSignature, resWeekDays[0]?.isoDate, resWeekDays[resWeekDays.length - 1]?.isoDate, useApiClasses])
+  }, [activeSection, apiClassIdsSignature, selectedReservarDay?.isoDate, useApiClasses])
 
   // â”€â”€ Datos del usuario â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const userName = usuario?.nombre ?? 'Cliente'
   const userInitial = userName.charAt(0).toUpperCase()
+  const cerrarSesion = async () => {
+    setIsSidebarOpen(false)
+    await logout()
+    toast.success('Sesión cerrada. ¡Hasta pronto!')
+    navigate('/', { replace: true })
+  }
   const effectiveFinancialState = useApiFinancialState ? apiFinancialState : financialState
   const effectiveActiveMembership = useApiFinancialState ? (apiFinancialState?.activeMembership ?? null) : activeMembership
   const effectiveCreditsBalance = useApiFinancialState ? (apiFinancialState?.creditsBalance ?? creditsBalance) : creditsBalance
@@ -499,17 +539,20 @@ export default function ClientPanel() {
     e.preventDefault()
     if (!perfilForm || !usuario?.id) return
     setGuardandoPerfil(true)
-    const nombre = [perfilFormSafe.nombre, perfilFormSafe.apellido].filter(Boolean).join(' ')
-    const resultado = await editarPerfilService(usuario.id, {
-      nombre,
-      telefono:        perfilFormSafe.telefono,
-      genero:          perfilFormSafe.genero,
-      fechaNacimiento: perfilFormSafe.fechaNacimiento,
-    })
-    if (resultado.ok) toast.success(resultado.mensaje)
-    else toast.error(resultado.mensaje)
-    if (resultado.ok) setIsPerfilDirty(false)
-    setGuardandoPerfil(false)
+    try {
+      const resultado = await editarPerfilService(usuario.id, {
+        nombreCompleto: perfilForm.nombreCompleto,
+        telefono: perfilForm.telefono,
+        genero: perfilForm.genero,
+      })
+      if (resultado.ok) toast.success(resultado.mensaje)
+      else toast.error(resultado.mensaje)
+      if (resultado.ok) setIsPerfilDirty(false)
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo actualizar el perfil.')
+    } finally {
+      setGuardandoPerfil(false)
+    }
   }
   const clasesRestantes = financialUiState.clasesRestantes
   const clasesUsadas = financialUiState.clasesUsadas
@@ -697,7 +740,9 @@ export default function ClientPanel() {
             claseId: c.id,
             occurrenceId: occ.occurrenceId,
             title: occ.claseNombre ?? c.nombre,
-            coach: c.coachNombre,
+            coach: resolveCoachNombre(occ, c),
+            coachId: resolveCoachId(occ, c),
+            coachAvatarUrl: coachFotoById[String(resolveCoachId(occ, c) ?? '')] ?? occ.coachAvatarUrl ?? c.coachAvatarUrl ?? null,
             date: c.dia,
             fecha: occ.fecha,
             time: occurrenceTime ?? c.hora ?? null,
@@ -721,7 +766,7 @@ export default function ClientPanel() {
       id:         c.id,
       occurrenceId: c.occurrenceId ?? null,
       title:      c.nombre,
-      coach:      c.coachNombre,
+      coach:      resolveCoachNombre(c, c),
       date:       c.dia,
       fecha:      c.fecha ?? null,
       time:       getClassTimeToken(c) ?? c.hora ?? null,
@@ -762,6 +807,13 @@ export default function ClientPanel() {
       nombre:  userName,
     })
     if (!resultado.ok) {
+      if (resultado?.code === 'MEMBERSHIP_EXPIRES_BEFORE_CLASS') {
+        await invalidateReservationSideEffects(queryClient, {
+          occurrenceId: av.occurrenceId ?? av._raw?.occurrenceId ?? null,
+          classId: av.id,
+          userId: usuario.id,
+        })
+      }
       toast.error(resultado.error)
       return
     }
@@ -815,16 +867,16 @@ export default function ClientPanel() {
     {
       label: 'Principal',
       links: [
-        { key: 'inicio',   icon: Home,        label: 'Inicio'        },
-        { key: 'clases',   icon: CalendarDays, label: 'Mis Clases', badge: misClasesPageState.total},
-        { key: 'reservar', icon: PlusCircle,   label: 'Reservar Clase' },
+        { key: 'inicio',   icon: Home,         label: 'Inicio',         color: '#F2B8C0' },
+        { key: 'clases',   icon: CalendarDays, label: 'Mis Clases',     color: '#7DB4F5', badge: misClasesPageState.total },
+        { key: 'reservar', icon: PlusCircle,   label: 'Reservar Clase', color: '#7FD69C' },
       ],
     },
     {
       label: 'Cuenta',
       links: [
-        { key: 'perfil', icon: User,       label: 'Mi Perfil'        },
-        { key: 'pagos',  icon: CreditCard, label: 'Paquetes & Pagos' },
+        { key: 'perfil', icon: User,       label: 'Mi Perfil',        color: '#C9A7F5' },
+        { key: 'pagos',  icon: CreditCard, label: 'Paquetes & Pagos', color: '#F2B36B' },
       ],
     },
   ]
@@ -848,10 +900,13 @@ export default function ClientPanel() {
         {navGroups.map(group => (
           <nav key={group.label} className={s.navGroup}>
             <div className={s.navGroupLabel}>{group.label}</div>
-            {group.links.map(({ key, icon: Icon, label, badge }) => (
+            {group.links.map(({ key, icon: Icon, label, color, badge }) => (
               <button
                 key={key}
+                type="button"
                 className={`${s.navLink} ${activeSection === key ? s.active : ''}`}
+                style={{ '--nav-icon-color': color }}
+                aria-current={activeSection === key ? 'page' : undefined}
                 onClick={() => goToAndClose(key)}
               >
                 <span className={s.navIcon}><Icon size={16} strokeWidth={1.8} /></span>
@@ -863,12 +918,12 @@ export default function ClientPanel() {
         ))}
 
         <div className={s.sidebarFooter}>
-          <button className={s.logoutLink} onClick={() => { logout(); setIsSidebarOpen(false); navigate('/') }}>
+          <button type="button" className={s.backBtn} onClick={() => { setIsSidebarOpen(false); navigate('/') }}>
+            <ArrowLeft size={13} /> Volver al sitio
+          </button>
+          <button type="button" className={s.logoutLink} onClick={cerrarSesion}>
             <LogOut size={14} strokeWidth={2} />
             Cerrar sesión
-          </button>
-          <button className={s.backBtn} onClick={() => { setIsSidebarOpen(false); navigate('/') }}>
-            <ArrowLeft size={13} /> Volver al sitio
           </button>
         </div>
       </aside>
@@ -890,13 +945,15 @@ export default function ClientPanel() {
             <div className={s.topbarSub}>{activeSection === 'inicio' ? `${fechaHoyStr} · Casa Scarlatta` : meta.sub}</div>
           </div>
           <div className={s.topbarRight}>
-            <div className={s.topbarProfile}>
-              <div>
-                <div className={s.topbarName}>{userName}</div>
-                <div className={s.topbarPlan}>Paquete {planNombre} · {displayClases} clases</div>
-              </div>
-              <div className={s.topbarAvatar}>{userInitial}</div>
-            </div>
+            <MenuPerfil
+              tono="claro"
+              nombre={userName}
+              detalle={`Paquete ${planNombre} · ${displayClases} clases`}
+              correo={usuario?.email}
+              avatar={<span className={s.topbarAvatar} aria-hidden="true">{userInitial}</span>}
+              onInicio={() => { setIsSidebarOpen(false); navigate('/') }}
+              onCerrarSesion={cerrarSesion}
+            />
           </div>
         </div>
 
@@ -908,6 +965,7 @@ export default function ClientPanel() {
             {/* Hero */}
             <div className={s.heroCard}>
               <div className={s.heroLeft}>
+                <span className={s.heroTag}>Mi portal</span>
                 <div className={s.heroGreeting}>Hola, {userName.split(' ')[0]} 👋</div>
                 <div className={s.heroSub}>Bienvenido de vuelta a tu espacio · {fechaHoyStr}</div>
                 {nextClass && (
@@ -924,10 +982,20 @@ export default function ClientPanel() {
                     </div>
                   </div>
                 )}
-                <button className={s.btnHero} onClick={() => goTo('clases')}>
-                  <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-                  Ver clase
-                </button>
+                {!nextClass && (
+                  <p className={s.heroSinClase}>Aún no tienes clases reservadas. ¡Aparta tu lugar!</p>
+                )}
+                <div className={s.heroAcciones}>
+                  <button type="button" className={s.btnHero} onClick={() => goTo('reservar')}>
+                    <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                    Reservar clase
+                  </button>
+                  {nextClass && (
+                    <button type="button" className={s.btnHeroGhost} onClick={() => goTo('clases')}>
+                      Ver mis clases
+                    </button>
+                  )}
+                </div>
               </div>
               <div className={s.heroRight}>
                 <div className={s.classesRemainingRing}>
@@ -1009,59 +1077,6 @@ export default function ClientPanel() {
                 <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                 Renovar paquete
               </button>
-            </div>
-
-            <div className={s.card} style={{ marginTop: 18 }}>
-              <div className={s.cardHeader}>
-                <div>
-                  <div className={s.cardTitle}>Notificaciones recientes</div>
-                  <div className={s.cardSubtitle}>Actividad de tu cuenta</div>
-                </div>
-                <button type="button" className={`${s.btn} ${s.btnSm} ${s.btnOutline}`} onClick={() => setNotificationsOpen(true)}>
-                  Ver todas
-                </button>
-              </div>
-              <div className={s.cardBody}>
-                {notificationsQuery.isLoading ? (
-                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
-                    Cargando notificaciones...
-                  </div>
-                ) : notificationsQuery.error ? (
-                  <div style={{ textAlign: 'center', color: '#b42318', fontSize: 13, padding: '12px 0' }}>
-                    No se pudieron cargar tus notificaciones.
-                  </div>
-                ) : (notificationsQuery.data?.items ?? []).length === 0 ? (
-                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
-                    No tienes notificaciones recientes.
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: 10 }}>
-                    {(notificationsQuery.data?.items ?? []).map((item) => (
-                      <div
-                        key={item.id}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 12,
-                          border: '1px solid rgba(123,31,46,0.12)',
-                          background: item.read ? 'rgba(123,31,46,0.03)' : 'rgba(123,31,46,0.07)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{item.title}</div>
-                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.45 }}>
-                              {item.message}
-                            </div>
-                          </div>
-                          <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                            {item.category ?? 'sistema'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
             {/* Bottom 2-col */}
@@ -1181,13 +1196,65 @@ export default function ClientPanel() {
                 </div>
               </div>
             </div>
+            <div className={s.card} style={{ marginTop: 4 }}>
+              <div className={s.cardHeader}>
+                <div>
+                  <div className={s.cardTitle}>Notificaciones recientes</div>
+                  <div className={s.cardSubtitle}>Actividad de tu cuenta</div>
+                </div>
+                <button type="button" className={`${s.btn} ${s.btnSm} ${s.btnOutline}`} onClick={() => setNotificationsOpen(true)}>
+                  Ver todas
+                </button>
+              </div>
+              <div className={s.cardBody}>
+                {notificationsQuery.isLoading ? (
+                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
+                    Cargando notificaciones...
+                  </div>
+                ) : notificationsQuery.error ? (
+                  <div style={{ textAlign: 'center', color: '#b42318', fontSize: 13, padding: '12px 0' }}>
+                    No se pudieron cargar tus notificaciones.
+                  </div>
+                ) : (notificationsQuery.data?.items ?? []).length === 0 ? (
+                  <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13, padding: '12px 0' }}>
+                    No tienes notificaciones recientes.
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    {(notificationsQuery.data?.items ?? []).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          border: '1px solid rgba(123,31,46,0.12)',
+                          background: item.read ? 'rgba(123,31,46,0.03)' : 'rgba(123,31,46,0.07)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{item.title}</div>
+                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.45 }}>
+                              {item.message}
+                            </div>
+                          </div>
+                          <span style={{ fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                            {item.category ?? 'sistema'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
           </div>
 
           {/* â•â•â• MIS CLASES â•â•â• */}
           <div className={`${s.section} ${activeSection === 'clases' ? s.active : ''}`}>
 	            <div className={s.clasesTopRow}>
 	              <div>
-	                <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)', marginBottom: 4 }}>Mis Clases</h1>
 	                <p style={{ fontSize: 13, color: 'var(--muted)' }}>
 	                  {misClasesStatusFilter === 'all'
 	                    ? `${useApiReservations ? (misClasesPageState.total ?? 0) : reservasUsuario.filter(r => r.estado !== 'cancelada').length} clases reservadas en total`
@@ -1497,6 +1564,10 @@ export default function ClientPanel() {
                     )
                   })}
                 </div>
+              ) : isLoadingOccurrences ? (
+                <div className={s.skeletonList}>
+                  {[1, 2, 3].map(n => <div key={n} className={s.skeletonCard} />)}
+                </div>
               ) : (
                 <div className={s.emptyDay}>
                   <div className={s.emptyDayIcon}>📅</div>
@@ -1509,136 +1580,116 @@ export default function ClientPanel() {
 
           {/* â•â•â• PERFIL â•â•â• */}
           <div className={`${s.section} ${activeSection === 'perfil' ? s.active : ''}`}>
-            <div style={{ marginBottom: 28 }}>
-              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)' }}>Mi Perfil</h1>
-              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>Gestiona tu Información personal</p>
-            </div>
-            <div className={s.grid2} style={{ alignItems: 'start' }}>
-              <div className={s.card}>
-                <div className={s.profileAvatarWrap}>
-                  <div className={s.profileAvatarLg}>{userInitial}</div>
-                  <div className={s.profileNameDisplay}>{userName}</div>
-                  <span className={s.profilePlanTag}>
-                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><path d="M5 0L6.12 3.45H9.76L6.82 5.57L7.94 9.02L5 6.9L2.06 9.02L3.18 5.57L0.24 3.45H3.88L5 0Z"/></svg>
-                    {planNombre}
+            <section className={pp.membresia} aria-label="Tu membresía">
+              <div className={pp.membresiaBrillo} aria-hidden="true" />
+              <div className={pp.membresiaPerfil}>
+                <div className={pp.avatarAnillo}>
+                  <div className={pp.avatar}>{userInitial}</div>
+                </div>
+                <div className={pp.membresiaTexto}>
+                  <span className={pp.membresiaEtiqueta}>Miembro Casa Scarlatta</span>
+                  <h2 className={pp.membresiaNombre}>{userName}</h2>
+                  {usuario?.email && <p className={pp.membresiaCorreo}>{usuario.email}</p>}
+                  <span className={pp.planChip}>
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M5 0L6.12 3.45H9.76L6.82 5.57L7.94 9.02L5 6.9L2.06 9.02L3.18 5.57L0.24 3.45H3.88L5 0Z"/></svg>
+                    Paquete {planNombre}
                   </span>
-                  <div className={s.miniStats}>
-                    <div>
-                      <div className={s.miniStatNum}>
-                        {reservasUsuario.filter((r) => r.estado === 'confirmada' || r.estado === 'completada').length}
-                      </div>
-                      <div className={s.miniStatLabel}>Clases tomadas</div>
+                </div>
+              </div>
+              <dl className={pp.membresiaStats}>
+                <div className={pp.statCaja}>
+                  <dt>Clases tomadas</dt>
+                  <dd>{reservasUsuario.filter((r) => r.estado === 'confirmada' || r.estado === 'completada').length}</dd>
+                </div>
+                <div className={pp.statCaja}>
+                  <dt>Disponibles</dt>
+                  <dd>{displayClases}</dd>
+                </div>
+                <div className={pp.statCaja}>
+                  <dt>Reservas totales</dt>
+                  <dd>{reservasUsuario.length}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <div className={pp.columnas}>
+              <section className={pp.tarjeta} aria-labelledby="info-personal-titulo">
+                <header className={pp.cabecera}>
+                  <span className={pp.iconoCabecera} aria-hidden="true"><User size={20} /></span>
+                  <div>
+                    <h3 id="info-personal-titulo" className={pp.titulo}>Información personal</h3>
+                    <p className={pp.subtitulo}>Mantén tus datos al día para que el estudio pueda contactarte.</p>
+                  </div>
+                </header>
+                <form className={pp.cuerpo} onSubmit={handleGuardarPerfil}>
+                  <div className={pp.campo}>
+                    <label htmlFor="perfil-nombre" className={pp.etiqueta}>Nombre completo</label>
+                    <input
+                      id="perfil-nombre"
+                      className={pp.input}
+                      type="text"
+                      autoComplete="name"
+                      value={perfilForm?.nombreCompleto ?? ''}
+                      onChange={(e) => {
+                        setIsPerfilDirty(true)
+                        setPerfilForm((p) => ({ ...(p ?? {}), nombreCompleto: e.target.value }))
+                      }}
+                    />
+                  </div>
+                  <div className={pp.campo}>
+                    <label htmlFor="perfil-correo" className={pp.etiqueta}>Correo electrónico</label>
+                    <input id="perfil-correo" className={`${pp.input} ${pp.inputBloqueado}`} type="email" value={perfilForm?.email ?? ''} readOnly />
+                    <p className={pp.ayuda}>Tu correo no se puede cambiar desde aquí. Si necesitas cambiarlo, pide ayuda en recepción.</p>
+                  </div>
+                  <div className={pp.fila}>
+                    <div className={pp.campo}>
+                      <label htmlFor="perfil-telefono" className={pp.etiqueta}>Teléfono</label>
+                      <input
+                        id="perfil-telefono"
+                        className={pp.input}
+                        type="tel"
+                        autoComplete="tel"
+                        value={perfilForm?.telefono ?? ''}
+                        onChange={(e) => {
+                          setIsPerfilDirty(true)
+                          setPerfilForm((p) => ({ ...(p ?? {}), telefono: e.target.value }))
+                        }}
+                      />
                     </div>
-                    <div className={s.miniStatDivider} />
-                    <div>
-                      <div className={s.miniStatNum}>{displayClases}</div>
-                      <div className={s.miniStatLabel}>Disponibles</div>
-                    </div>
-                    <div className={s.miniStatDivider} />
-                    <div>
-                      <div className={s.miniStatNum}>{reservasUsuario.length}</div>
-                      <div className={s.miniStatLabel}>Reservas totales</div>
+                    <div className={pp.campo}>
+                      <label htmlFor="perfil-genero" className={pp.etiqueta}>Género</label>
+                      <select
+                        id="perfil-genero"
+                        className={pp.input}
+                        value={perfilForm?.genero ?? 'prefiero_no_decir'}
+                        onChange={(e) => {
+                          setIsPerfilDirty(true)
+                          setPerfilForm((p) => ({ ...(p ?? {}), genero: e.target.value }))
+                        }}
+                      >
+                        <option value="masculino">Masculino</option>
+                        <option value="femenino">Femenino</option>
+                        <option value="prefiero_no_decir">Prefiero no decir</option>
+                      </select>
                     </div>
                   </div>
-                </div>
-              </div>
+                  <div className={pp.acciones}>
+                    <button type="button" className={pp.btnSecundario} onClick={initPerfilForm}>
+                      Cancelar
+                    </button>
+                    <button type="submit" className={pp.btnPrincipal} disabled={guardandoPerfil}>
+                      {guardandoPerfil ? 'Guardando…' : 'Guardar cambios'}
+                    </button>
+                  </div>
+                </form>
+              </section>
 
-              <div className={s.card}>
-                <div className={s.cardHeader}>
-                  <div className={s.cardTitle}>Información personal</div>
-                </div>
-                <div className={s.cardBody}>
-                  <form onSubmit={handleGuardarPerfil}>
-                    <div className={s.formRow}>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Nombre</label>
-                        <input
-                          className={s.formInput}
-                          type="text"
-                          value={perfilForm?.nombre ?? ''}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), nombre: e.target.value }))
-                          }}
-                        />
-                      </div>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Apellido</label>
-                        <input
-                          className={s.formInput}
-                          type="text"
-                          value={perfilForm?.apellido ?? ''}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), apellido: e.target.value }))
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <div className={s.formGroup}>
-                      <label className={s.formLabel}>Correo electrónico</label>
-                      <input className={s.formInput} type="email" value={perfilForm?.email ?? ''} readOnly
-                        style={{ opacity: 0.6, cursor: 'not-allowed' }} />
-                    </div>
-                    <div className={s.formRow}>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Teléfono</label>
-                        <input
-                          className={s.formInput}
-                          type="tel"
-                          value={perfilForm?.telefono ?? ''}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), telefono: e.target.value }))
-                          }}
-                        />
-                      </div>
-                      <div className={s.formGroup}>
-                        <label className={s.formLabel}>Género</label>
-                        <select
-                          className={s.formInput}
-                          value={perfilForm?.genero ?? 'Prefiero no decir'}
-                          onChange={(e) => {
-                            setIsPerfilDirty(true)
-                            setPerfilForm((p) => ({ ...(p ?? {}), genero: e.target.value }))
-                          }}
-                        >
-                          <option>Masculino</option>
-                          <option>Femenino</option>
-                          <option>Prefiero no decir</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
-                      <button
-                        type="button"
-                        className={`${s.btn} ${s.btnOutline}`}
-                        style={{ fontSize: 12, padding: '9px 20px' }}
-                        onClick={initPerfilForm}
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        className={`${s.btn} ${s.btnPrimary}`}
-                        style={{ fontSize: 12, padding: '9px 20px' }}
-                        disabled={guardandoPerfil}
-                      >
-                        {guardandoPerfil ? 'Guardando…' : 'Guardar cambios'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
+              {useApiAuth && <SeguridadCuenta />}
             </div>
           </div>
 
           {/* â•â•â• PAGOS â•â•â• */}
           <div className={`${s.section} ${activeSection === 'pagos' ? s.active : ''}`}>
-            <div style={{ marginBottom: 28 }}>
-              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontStyle: 'italic', fontWeight: 400, color: 'var(--ink)' }}>Paquetes & Pagos</h1>
-              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>Administra tu plan y revisa tus pagos</p>
-            </div>
 
             <div className={s.planCurrent}>
               <div className={s.planNameTag}>Plan activo</div>
@@ -1741,7 +1792,7 @@ export default function ClientPanel() {
                                 </div> */}
                               </div>
                               <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--muted)' }}>
-                                {membership.status ?? 'active'}
+                                {({ active: 'Activa', expired: 'Vencida', cancelled: 'Cancelada', canceled: 'Cancelada', paused: 'En pausa', pending: 'Pendiente' })[String(membership.status ?? 'active').toLowerCase()] ?? membership.status}
                               </div>
                             </div>
 
@@ -1797,7 +1848,7 @@ export default function ClientPanel() {
             )}
 
             <div style={{ marginBottom: 20 }}>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontStyle: 'italic', color: 'var(--ink)', marginBottom: 4 }}>Nuestros planes</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, color: 'var(--ink)', marginBottom: 4 }}>Nuestros planes</div>
               <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 20 }}>Elige el que mejor se adapte a tu ritmo</div>
               {selectedPackage && (
                 <div style={{
@@ -1829,15 +1880,35 @@ export default function ClientPanel() {
                   No hay paquetes activos disponibles.
                 </div>
               ) : paquetesDisponibles.map((p) => {
-                const esPlanActual = useApiFinancialState
-                  ? activeMembership?.packageName === getPackageDisplayName(p)
-                  : usuario?.paquete === getPackageDisplayName(p)
+                const membershipStillValid = useApiFinancialState
+                  ? (() => {
+                      const am = effectiveActiveMembership
+                      if (!am) return false
+                      const isUnlimited = (am.creditsTotal ?? 0) >= 450
+                      const hasCredits = isUnlimited || (am.creditsAvailable ?? 0) > 0
+                      const notExpired = !am.expiresAt || new Date(am.expiresAt) > new Date()
+                      return hasCredits && notExpired
+                    })()
+                  : true
+                const esPlanActual = membershipStillValid && (useApiFinancialState
+                  ? effectiveActiveMembership?.packageName === getPackageDisplayName(p)
+                  : usuario?.paquete === getPackageDisplayName(p))
                 const isSelectedPackage = selectedPackageId != null && String(p.id) === String(selectedPackageId)
                 const shareableLabel = formatPackageShareabilityLabel(p)
+                const activePromo = p?.activePromotion ?? null
+                const promoBadge = activePromo?.badgeLabel ?? null
+                const promoIsBogo = activePromo?.type === 'buy_one_get_one'
+                const promoFinalPrice = activePromo?.finalPriceMxn ?? null
+                const promoPriceLabel = promoFinalPrice != null && !promoIsBogo
+                  ? `$${Number(promoFinalPrice).toLocaleString('es-MX')} MXN`
+                  : null
+                const promoRemaining = activePromo?.remainingCount ?? null
+                const isFeatured = Boolean(p.destacado)
+
                 return (
                   <div
                     key={p.id}
-                    className={`${s.pricingCard} ${p.destacado ? s.featured : ''}`}
+                    className={`${s.pricingCard} ${isFeatured ? s.featured : ''}`}
                     style={isSelectedPackage ? { border: '1px solid rgba(123,31,46,0.35)', boxShadow: '0 18px 42px rgba(123,31,46,0.16)' } : undefined}
                   >
                     {isSelectedPackage && (
@@ -1845,14 +1916,101 @@ export default function ClientPanel() {
                         Seleccionado
                       </span>
                     )}
-                    {p.destacado && <span className={s.pricingTag}>Popular</span>}
+                    {!isSelectedPackage && isFeatured && <span className={s.pricingTag}>Popular</span>}
+
+                    {/* ── Banner de promoción ── */}
+                    {promoBadge && (
+                      <div style={{
+                        margin: '-24px -24px 16px -24px',
+                        padding: '9px 16px',
+                        background: promoIsBogo
+                          ? 'linear-gradient(90deg, #354A3A, #4E6855, #6B8F72, #4E6855, #354A3A)'
+                          : 'linear-gradient(90deg, #B8892A, #D4A843, #F0CC6A, #D4A843, #B8892A)',
+                        borderBottom: promoIsBogo ? '1px solid rgba(78,104,85,0.5)' : '1px solid rgba(200,162,75,0.4)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 10,
+                        borderRadius: '14px 14px 0 0',
+                        position: 'relative',
+                        overflow: 'hidden',
+                      }}>
+                        <div style={{
+                          position: 'absolute', inset: 0, pointerEvents: 'none',
+                          background: 'linear-gradient(105deg, transparent 30%, rgba(255,255,255,0.22) 50%, transparent 70%)',
+                        }} />
+                        <span style={{ fontSize: 12, fontWeight: 900, letterSpacing: '0.22em', color: '#fff', textTransform: 'uppercase' }}>
+                          {promoBadge}
+                        </span>
+                        <span style={{ width: 1, height: 12, background: 'rgba(255,255,255,0.45)' }} />
+                        <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.22em', color: 'rgba(255,255,255,0.85)', textTransform: 'uppercase' }}>
+                          Promoción activa
+                        </span>
+                      </div>
+                    )}
+
                     <div className={s.pricingName}>{getPackageDisplayName(p)}</div>
                     <div className={s.pricingClasses}>
                       {formatPackageCreditsLabel(p)}
                     </div>
-                    <div className={s.pricingPrice}>{formatPackagePriceLabel(p)}</div>
+
+                    {/* ── Precio (con o sin descuento) ── */}
+                    {promoPriceLabel ? (
+                      <div>
+                        <div style={{
+                          fontFamily: 'var(--font-display)',
+                          fontSize: 18,
+                          textDecoration: 'line-through',
+                          opacity: 0.35,
+                          color: isFeatured ? '#fff' : 'var(--wine)',
+                          lineHeight: 1,
+                          marginBottom: 2,
+                        }}>
+                          {formatPackagePriceLabel(p)}
+                        </div>
+                        <div className={s.pricingPrice}>{promoPriceLabel}</div>
+                      </div>
+                    ) : (
+                      <div className={s.pricingPrice}>{formatPackagePriceLabel(p)}</div>
+                    )}
+
+                    {/* Pill de ahorro */}
+                    {!promoIsBogo && promoPriceLabel && activePromo?.discountMxn != null && (
+                      <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                        margin: '6px 0 2px',
+                        padding: '6px 14px',
+                        borderRadius: 999,
+                        background: 'linear-gradient(90deg, #B8892A, #D4A843, #F0CC6A, #D4A843, #B8892A)',
+                        boxShadow: '0 3px 12px rgba(200,162,75,0.35)',
+                        fontSize: 10, fontWeight: 800, color: '#fff', letterSpacing: '0.12em', textTransform: 'uppercase',
+                      }}>
+                        Ahorra ${new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 }).format(Number(activePromo.discountMxn))} MXN
+                      </div>
+                    )}
+
+                    {/* Callout regalo 2×1 */}
+                    {promoIsBogo && (
+                      <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0 2px' }}>
+                        <span style={{ fontSize: 24 }}>🎁</span>
+                      </div>
+                    )}
+
                     <div className={s.pricingPeriod}>{formatPackageValidityLabel(p)}</div>
                     <div className={s.pricingFeatures}>
+                      {promoRemaining != null && promoRemaining > 0 && promoRemaining <= 10 && (
+                        <div className={s.pricingFeature} style={{
+                          color: promoRemaining <= 5 ? '#C0392B' : '#A07830',
+                          fontWeight: 700,
+                        }}>
+                          {promoRemaining <= 5 ? '🔴' : '⚠️'} ¡Solo quedan {promoRemaining} disponibles!
+                        </div>
+                      )}
+                      {promoRemaining === 0 && promoBadge && (
+                        <div className={s.pricingFeature} style={{ color: '#C0392B', fontWeight: 700 }}>
+                          🔴 Promoción agotada
+                        </div>
+                      )}
                       {shareableLabel && <div className={s.pricingFeature}>{shareableLabel}</div>}
                       {(p.beneficios || []).map((b, i) => (
                         <div key={i} className={s.pricingFeature}>{b}</div>
@@ -1860,15 +2018,72 @@ export default function ClientPanel() {
                     </div>
                     <button
                       className={`${s.btnPricing} ${esPlanActual ? s.btnPricingPrimary : s.btnPricingOutline}`}
+                      style={
+                        esPlanActual ? undefined
+                        : membershipStillValid ? (isFeatured ? {
+                          background: 'rgba(255,255,255,0.10)',
+                          color: 'rgba(255,255,255,0.55)',
+                          border: '1.5px solid rgba(255,255,255,0.22)',
+                          cursor: 'not-allowed',
+                          opacity: 0.85,
+                        } : {
+                          background: 'rgba(0,0,0,0.04)',
+                          color: 'var(--muted)',
+                          border: '1.5px solid rgba(0,0,0,0.10)',
+                          cursor: 'not-allowed',
+                          opacity: 0.6,
+                        })
+                        : (!esPlanActual && promoBadge && promoRemaining !== 0) ? {
+                          background: promoIsBogo
+                            ? 'linear-gradient(90deg, #2D4A33, #4E6855, #6B8F72, #4E6855, #2D4A33)'
+                            : 'linear-gradient(90deg, #B8892A, #D4A843, #F0CC6A, #D4A843, #B8892A)',
+                          color: '#fff', border: 'none', fontWeight: 800,
+                        } : undefined
+                      }
                       onClick={() => {
-                        if (esPlanActual) return
+                        if (esPlanActual || membershipStillValid) return
                         setSelectedPackageId(String(p.id))
                         setPagoModal(p)
                       }}
-                      disabled={esPlanActual}
+                      disabled={esPlanActual || membershipStillValid || (promoBadge && promoRemaining === 0)}
                      >
-                      {esPlanActual ? 'Plan actual' : isSelectedPackage ? 'Comprar ahora' : 'Seleccionar'}
+                      {esPlanActual ? 'Plan actual' : membershipStillValid ? 'Plan activo' : isSelectedPackage ? 'Comprar ahora' : 'Seleccionar'}
                     </button>
+                    {membershipStillValid && !esPlanActual && (
+                      <p style={{
+                        margin: '8px 0 0',
+                        fontSize: 11,
+                        color: isFeatured ? 'rgba(255,255,255,0.45)' : 'var(--muted)',
+                        textAlign: 'center',
+                        lineHeight: 1.4,
+                      }}>
+                        Usa o vence tu plan actual antes de renovar
+                      </p>
+                    )}
+                    {!membershipStillValid && promoBadge && promoRemaining === 0 && !esPlanActual && (
+                      <button
+                        style={{
+                          width: '100%', marginTop: 8,
+                          padding: '10px 16px', borderRadius: 50,
+                          background: 'none',
+                          border: '1.5px solid rgba(123,31,46,0.25)',
+                          color: '#9A6070',
+                          fontSize: 10, fontWeight: 600,
+                          fontFamily: 'var(--font-body)',
+                          letterSpacing: '0.1em', textTransform: 'uppercase',
+                          cursor: 'pointer', transition: 'all 0.2s',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.borderColor = '#7B1E22'; e.currentTarget.style.color = '#7B1E22' }}
+                        onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(123,31,46,0.25)'; e.currentTarget.style.color = '#9A6070' }}
+                        onClick={() => {
+                          setSelectedPackageId(String(p.id))
+                          setNoPromoModal(true)
+                          setPagoModal(p)
+                        }}
+                      >
+                        Comprar al precio regular →
+                      </button>
+                    )}
                   </div>
                 )
               })}
@@ -1876,10 +2091,10 @@ export default function ClientPanel() {
 
             <RecentPaymentsStatusPanel enabled={useApiFinancialState && activeSection === 'pagos'} onFinancialRefreshRequested={requestFinancialRefresh} />
 
+            <h2 className={s.tituloSeccion}>{useApiFinancialState ? 'Historial de créditos' : 'Historial de pagos'}</h2>
             <div className={s.card}>
               <div className={s.cardHeader}>
-                <div className={s.cardTitle}>{useApiFinancialState ? 'Movimientos de crédito' : 'Historial de pagos'}</div>
-                <div className={s.cardSubtitle}>{useApiFinancialState ? 'Actividad reciente de membresía' : 'Últimas transacciones'}</div>
+                <div className={s.cardSubtitle} style={{ marginTop: 0 }}>{useApiFinancialState ? 'Cada lugar reservado usa 1 crédito. Si reservas varios lugares, aparecen agrupados por clase.' : 'Últimas transacciones'}</div>
               </div>
               <div className={s.cardBody}>
                 {useApiFinancialState && apiCreditMovementsPage.isLoading ? (
@@ -1891,25 +2106,16 @@ export default function ClientPanel() {
                     No se pudieron cargar movimientos de crédito.
                   </div>
                 ) : useApiFinancialState && (apiCreditMovementsPage.total ?? 0) === 0 && historialPagos.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--muted)', fontSize: 13 }}>
-                    Aún no hay movimientos registrados.
+                  <div className={s.vacioBonito}>
+                    <CreditCard size={26} strokeWidth={1.6} aria-hidden="true" />
+                    <span>Aún no hay movimientos de crédito para este paquete.</span>
                   </div>
                 ) : useApiFinancialState && (apiCreditMovementsPage.total ?? 0) > 0 ? (
-                  paginatedFinancialHistory.items.map((mv) => (
-                      <div key={`mv-${mv.id ?? mv.createdAt}`} className={s.historyRow}>
-                        <div className={s.historyIcon}>💳</div>
-                        <div style={{ flex: 1 }}>
-                          <div className={s.historyDesc}>{mv.type || 'Movimiento de crédito'}</div>
-                          <div className={s.historyDate}>{mv.createdAt ? formatFechaISO(mv.createdAt.slice(0, 10)) : 'Sin fecha'}</div>
-                        </div>
-                        <div className={s.historyAmount} style={mv.amount < 0 ? { color: '#e53e3e' } : { color: '#16a34a' }}>
-                          {mv.amount >= 450 ? '+∞' : mv.amount <= -999 ? '-∞' : `${mv.amount > 0 ? '+' : ''}${mv.amount}`}
-                        </div>
-                      </div>
-                    ))
+                  <CreditMovementsGroupedList movements={loadedCreditMovements} variant="client" />
                 ) : historialPagos.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--muted)', fontSize: 13 }}>
-                    No hay transacciones registradas.
+                  <div className={s.vacioBonito}>
+                    <CreditCard size={26} strokeWidth={1.6} aria-hidden="true" />
+                    <span>Todavía no tienes pagos registrados.</span>
                   </div>
                 ) : (
                   paginatedFinancialHistory.items.map(tx => (
@@ -1930,7 +2136,17 @@ export default function ClientPanel() {
                       </div>
                     ))
                 )}
-                {(useApiFinancialState ? (apiCreditMovementsPage.total ?? 0) > 0 : financialHistorySource.length > 0) && (
+                {useApiFinancialState && loadedCreditMovements.length < (apiCreditMovementsPage.total ?? 0) ? (
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnOutline}`}
+                    style={{ width: '100%', marginTop: 14 }}
+                    disabled={creditMovementsQuery.isFetching}
+                    onClick={() => setFinancialHistoryPage((page) => page + 1)}
+                  >
+                    {creditMovementsQuery.isFetching ? 'Cargando movimientos...' : 'Ver más movimientos'}
+                  </button>
+                ) : !useApiFinancialState && financialHistorySource.length > 0 ? (
                   <PaginationControls
                     page={paginatedFinancialHistory.page}
                     totalPages={paginatedFinancialHistory.totalPages}
@@ -1938,32 +2154,27 @@ export default function ClientPanel() {
                     onPrev={() => setFinancialHistoryPage((p) => Math.max(1, p - 1))}
                     onNext={() => setFinancialHistoryPage((p) => Math.min(paginatedFinancialHistory.totalPages, p + 1))}
                   />
-                )}
+                ) : null}
               </div>
             </div>
           </div>
         {pagoModal && (
           <PagoModal
           paquete={pagoModal}
-          onClose={() => setPagoModal(null)}
-          onSuccess={() => { setPagoModal(null); goTo('reservar') }}
+          noPromo={noPromoQuery || noPromoModal}
+          onClose={() => { setPagoModal(null); setNoPromoModal(false) }}
+          onSuccess={() => { setPagoModal(null); setNoPromoModal(false); goTo('reservar') }}
           />
         )}
         {shareMembershipModal && (
           <div
             className={`${s.modalOverlay ?? ''}`}
             style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                setShareMembershipModal(null)
-                setShareMembershipEmail('')
-              }
-            }}
           >
             <div style={{ width: 'min(520px, 100%)', borderRadius: 18, background: '#fff', boxShadow: '0 30px 80px rgba(0,0,0,0.2)', padding: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'start' }}>
                 <div>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontStyle: 'italic', color: 'var(--ink)' }}>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, color: 'var(--ink)' }}>
                     Compartir paquete
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 6 }}>

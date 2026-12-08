@@ -13,13 +13,47 @@
   --success: #4CAF50;
   --warning: #FF9800;
   --info: #2196F3;
-  --font-display: 'Cormorant Garamond', serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
   --font-body: 'DM Sans', sans-serif;
   --font-mono: 'DM Mono', monospace;
   --sidebar-w: 240px;
   --radius: 16px;
   --radius-sm: 10px;
+}
 
+/* Los modales se montan fuera del panel (portal en <body>): necesitan las mismas variables,
+   si no pierden los bordes redondeados y el color del texto. */
+.modalOverlay,
+.modal {
+  --wine: #6B1F2A;
+  --wine-light: #8B2D3A;
+  --blush: #E8A4AD;
+  --blush-light: #F5EDE8;
+  --cream: #FAF7F4;
+  --dark: #1A1118;
+  --dark-2: #251C22;
+  --dark-3: #302530;
+  --muted: rgba(255,255,255,0.45);
+  --muted-2: rgba(255,255,255,0.12);
+  --success: #4CAF50;
+  --warning: #FF9800;
+  --info: #2196F3;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
+  --font-body: 'DM Sans', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+  --radius: 16px;
+  --radius-sm: 10px;
+  /* El sitio público define estos colores oscuros en globals.css: aquí van los del panel. */
+  --text-primary: #E8E2DB;
+  --text-secondary: #C4B5AD;
+  --text-muted: #A69A93;
+  font-family: var(--font-body);
+  color: #fff;
+}
+
+.root {
   font-family: var(--font-body);
   background: var(--dark);
   color: #fff;
@@ -51,7 +85,7 @@
 }
 
 .logoBrand {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-size: 11px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -60,7 +94,7 @@
 }
 
 .logoStudio {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-style: italic;
   font-size: 22px;
   color: #fff;
@@ -169,12 +203,175 @@
   justify-content: center;
   font-family: var(--font-display);
   font-size: 16px;
-  font-style: italic;
+  font-style: normal;
   flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .adminName { font-size: 13px; font-weight: 500; color: #fff; }
 .adminRole { font-size: 11px; color: var(--muted); }
+
+/* Menú del perfil (arriba a la derecha): «Ir al inicio» y «Cerrar sesión». */
+.perfilMenuWrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.perfilChip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 10px 5px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(232, 164, 173, 0.16);
+  border-radius: 999px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.perfilChip:hover,
+.perfilChip[aria-expanded='true'] {
+  background: rgba(232, 164, 173, 0.07);
+  border-color: rgba(232, 164, 173, 0.32);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.perfilChip:focus-visible {
+  outline: 2px solid var(--blush);
+  outline-offset: 2px;
+}
+
+.perfilTexto {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  text-align: right;
+  min-width: 0;
+  max-width: 170px;
+  line-height: 1.2;
+}
+
+.perfilNombre {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.perfilRol {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.perfilAvatar {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--wine-light), var(--wine));
+  box-shadow: 0 0 0 2px var(--dark), 0 0 0 3px rgba(232, 164, 173, 0.45);
+  color: var(--blush-light);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.perfilFlecha {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.perfilFlechaAbierta {
+  transform: rotate(180deg);
+}
+
+.perfilMenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--dark-2);
+  border: 1px solid rgba(232, 164, 173, 0.16);
+  border-radius: 14px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  animation: perfilMenuEntra 0.16s ease-out;
+  transform-origin: top right;
+}
+
+@keyframes perfilMenuEntra {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.perfilMenuCabecera {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--muted-2);
+}
+
+.perfilMenuCabecera .perfilRol {
+  letter-spacing: 0;
+}
+
+.perfilMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.perfilMenuItem:hover,
+.perfilMenuItem:focus-visible {
+  background: rgba(232, 164, 173, 0.12);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .perfilFlecha { transition: none; }
+  .perfilMenu { animation: none; }
+}
+
+@media (max-width: 480px) {
+  /* En pantallas angostas solo se ve la letra + flecha; el nombre queda en el aria-label. */
+  .perfilTexto { display: none; }
+  .perfilChip { padding: 6px 8px 6px 7px; gap: 6px; }
+}
 
 .backBtn {
   width: 100%;
@@ -220,8 +417,9 @@
 .topbarLeft h1 {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .topbarLeft p {
@@ -358,11 +556,14 @@
 
 .kpiValue {
   font-family: var(--font-display);
-  font-size: 38px;
+  font-size: clamp(22px, 2.6vw + 8px, 38px);
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.1;
   color: #fff;
   margin-bottom: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  letter-spacing: -0.01em;
 }
 
 .kpiChange {
@@ -412,8 +613,9 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 18px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .cardSub {
@@ -493,8 +695,10 @@
   justify-content: center;
   font-size: 13px;
   font-family: var(--font-display);
-  font-style: italic;
+  font-style: normal;
   flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .miniName { font-size: 13px; font-weight: 500; }
@@ -563,6 +767,49 @@
   margin-bottom: 20px;
 }
 
+/* Dashboard: fila de 3 (métodos de pago · lo más vendido · en qué se gastó) y fila de 2. */
+.dashFila3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 20px;
+  align-items: stretch;
+}
+
+/* Todas las tarjetas de la fila con la misma altura. */
+.dashFila3 > * {
+  margin-bottom: 0 !important;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+/* Ventas recientes y Stock bajo: cada tarjeta a todo lo ancho y su lista en columnas,
+   así no quedan tan largas. */
+.dashFila2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.dashFila2 .miniList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+}
+
+.dashFila2 .miniItem > div:nth-child(2) { min-width: 0; flex: 1; }
+
+@media (max-width: 1100px) {
+  .dashFila3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashFila3 > :first-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 768px) {
+  .dashFila3 { grid-template-columns: minmax(0, 1fr); }
+  .dashFila3 > :first-child { grid-column: auto; }
+}
+
 /* ── TABLE ─────────────────────────────────────────────────────────────────── */
 .tableWrap { overflow-x: auto; }
 
@@ -596,7 +843,8 @@
 /* ── COACHES ───────────────────────────────────────────────────────────────── */
 .coachesGrid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* Tarjetas de al menos 300px: la foto grande cabe a la derecha sin apretar el nombre. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -611,33 +859,33 @@
 
 .coachCard:hover { border-color: rgba(232,164,173,0.4); transform: translateY(-2px); }
 
-.coachPhoto {
-  height: 160px;
-  background: linear-gradient(135deg, var(--dark-3), var(--dark-2));
+.coachHeader {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.coachHeaderText { flex: 1; min-width: 0; }
+.coachHeaderText .coachName { overflow-wrap: anywhere; }
+
+/* Foto grande a la derecha del nombre (rellena el espacio que quedaba vacío). */
+.coachPhoto {
+  width: clamp(88px, 28%, 120px) !important;
+  height: auto !important;
+  aspect-ratio: 4 / 5;
+  border-radius: 14px !important;
+  border: 1px solid var(--muted-2);
   font-family: var(--font-display);
-  font-style: italic;
-  font-size: 48px;
-  color: var(--blush);
-  position: relative;
-  overflow: hidden;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.coachPhoto::after {
-  content: '';
-  position: absolute;
-  bottom: 0; left: 0; right: 0;
-  height: 60px;
-  background: linear-gradient(transparent, var(--dark-2));
-}
+.coachInfo { padding: 16px; }
+.coachName { font-size: 17px; font-weight: 600; margin-bottom: 2px; line-height: 1.25; }
+.coachSpec { font-size: 12px; color: var(--blush); margin-bottom: 4px; }
 
-.coachInfo { padding: 14px 16px; }
-.coachName { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
-.coachSpec { font-size: 11px; color: var(--blush); margin-bottom: 10px; }
-
-.coachStats { display: flex; gap: 12px; }
+.coachStats { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
 .coachStat { text-align: center; }
 .coachStatVal { font-family: var(--font-mono); font-size: 16px; font-weight: 500; }
 .coachStatLabel { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
@@ -657,7 +905,8 @@
   border: 1px solid var(--muted-2);
   background: none;
   color: rgba(255,255,255,0.6);
-  font-size: 11px;
+  min-height: 44px;
+  font-size: 12px;
   font-family: var(--font-body);
   cursor: pointer;
   transition: all 0.2s;
@@ -703,7 +952,15 @@
 .claseName { font-size: 14px; font-weight: 500; }
 .claseMeta { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-.claseSpots { margin-left: auto; text-align: right; }
+.claseSpots { text-align: right; }
+
+.claseActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
 
 .spotsBar {
   width: 80px;
@@ -765,8 +1022,10 @@
 .cartTitle {
   font-family: var(--font-display);
   font-size: 18px;
-  font-style: italic;
+  font-style: normal;
   margin-bottom: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .cartItems { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -856,9 +1115,9 @@
   white-space: nowrap;
 }
 
-.paqueteName { font-family: var(--font-display); font-size: 22px; font-style: italic; margin-bottom: 4px; }
+.paqueteName { font-family: var(--font-display); font-size: 22px; font-style: normal; margin-bottom: 4px; font-weight: 600; letter-spacing: -0.01em; }
 .paqueteClases { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
-.paquetePrice { font-family: var(--font-display); font-size: 40px; font-weight: 600; line-height: 1; }
+.paquetePrice { font-family: var(--font-display); font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
 .paquetePrice span { font-size: 16px; font-weight: 400; color: var(--muted); }
 
 .paqueteStats {
@@ -894,7 +1153,7 @@
 
 .financeLabel { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 8px; }
 .financeCard.highlight .financeLabel { color: rgba(255,255,255,0.7); }
-.financeAmount { font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1; }
+.financeAmount { font-family: var(--font-display); font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
 .financeChange { font-size: 12px; color: #4CAF50; margin-top: 6px; }
 
 /* ── MONTH SELECTOR ────────────────────────────────────────────────────────── */
@@ -920,7 +1179,7 @@
 }
 
 .monthBtn:hover { border-color: var(--blush); color: var(--blush); }
-.monthName { font-family: var(--font-display); font-size: 20px; font-style: italic; }
+.monthName { font-family: var(--font-display); font-size: 20px; font-style: normal; font-weight: 600; letter-spacing: -0.01em; }
 
 /* ── USUARIOS ──────────────────────────────────────────────────────────────── */
 .usersFilters {
@@ -1089,7 +1348,15 @@ details[open] > summary .detailsChevron {
   margin-bottom: 24px;
 }
 
-.modalTitle { font-family: var(--font-display); font-size: 24px; font-style: italic; color: #fff; }
+.modalTitle { font-family: var(--font-display); font-size: 24px; font-style: normal; color: #fff; font-weight: 600; letter-spacing: -0.01em; }
+
+.modalActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 24px;
+}
 
 .modalBody {
   display: grid;
@@ -1150,6 +1417,20 @@ details[open] > summary .detailsChevron {
 
 .dropdownPanel {
   position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: #2a171e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.dropdownPanelDown {
+  position: absolute;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
@@ -1159,6 +1440,17 @@ details[open] > summary .detailsChevron {
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   max-height: 280px;
+  overflow-y: auto;
+}
+
+.dropdownPanelFixed {
+  position: fixed;
+  z-index: 9999;
+  background: #2a171e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  max-height: 260px;
   overflow-y: auto;
 }
 
@@ -1275,7 +1567,6 @@ details[open] > summary .detailsChevron {
   .kpiGrid,
   .dashGrid,
   .fullGrid,
-  .coachesGrid,
   .paquetesGrid,
   .financeSummary,
   .reportCards,
@@ -1330,5 +1621,35 @@ details[open] > summary .detailsChevron {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
+  }
+
+  .cardHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .usersFilters {
+    width: 100%;
+  }
+
+  .searchInput {
+    max-width: 100%;
+    width: 100%;
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .claseItem {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 14px 14px 16px;
+    box-sizing: border-box;
+  }
+
+  .claseActions {
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
   }
 }

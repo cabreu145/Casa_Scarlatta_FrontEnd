@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router-dom'
 import MotionButton from '@/components/ui/MotionButton'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
+import { contenidoDePagina } from '@/features/sitioWeb/contenidoSitio'
 import styles from './CoachesCtaSection.module.css'
 
 export default function CoachesCtaSection() {
   const navigate = useNavigate()
   const cfg = useEffectiveSiteConfiguration()
+  const textos = contenidoDePagina(cfg.config, 'inicio').equipo
 
   return (
     <section className={styles.section}>
@@ -17,11 +19,9 @@ export default function CoachesCtaSection() {
       />
       <div className={styles.overlay} aria-hidden="true" />
       <div className={styles.content}>
-        <h2 className={styles.title}>Conoce a nuestro equipo</h2>
-        <p className={styles.subtitle}>
-          Instructores certificados, apasionados por el movimiento
-        </p>
-        <MotionButton label="Conócenos" onClick={() => navigate('/nosotros')} />
+        <h2 className={styles.title}>{textos.titulo}</h2>
+        <p className={styles.subtitle}>{textos.subtitulo}</p>
+        <MotionButton label={textos.boton} onClick={() => navigate('/nosotros')} />
       </div>
     </section>
   )

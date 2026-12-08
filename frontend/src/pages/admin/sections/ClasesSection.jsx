@@ -16,7 +16,7 @@ import { diaDesdefecha } from '@/utils/formatters'
 import { normalizeDiscipline } from '@/utils/discipline'
 import { getClassDisplayTime, getClassTimeToken } from '@/utils/classSchedule'
 import { clampPage, paginateArray } from '@/utils/paginationUtils'
-import { createClaseApi, createClassOccurrenceApi, deleteClaseApi, getClasesPaginatedApi } from '@/services/clasesApiService'
+import { cancelOccurrenceApi, createClaseApi, createClassOccurrenceApi, deleteClaseApi, getClasesPaginatedApi } from '@/services/clasesApiService'
 import { getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
 import { invalidateClassSideEffects } from '@/hooks/useApiQueries'
 import { hasAnyPermission, hasPermission } from '@/auth/permissions'
@@ -27,6 +27,7 @@ import {
   filterAdminClassRows,
 } from '../adminClassOccurrenceUtils'
 import styles from '../AdminPanel.module.css'
+import cal from './ClasesCalendario.module.css'
 
 const ABBR_DIA = {
   Lunes: 'LUN',
@@ -54,22 +55,6 @@ function Tag({ color, children }) {
     gray:   styles.tagGray,
   }[color] || styles.tagGreen
   return <span className={`${styles.miniTag} ${cls}`}>{children}</span>
-}
-
-function FilterChips({ options, active, onChange }) {
-  return (
-    <div style={{ display: 'flex', gap: 8 }}>
-      {options.map((o) => (
-        <button
-          key={o}
-          className={`${styles.filterChip}${active === o ? ' ' + styles.active : ''}`}
-          onClick={() => onChange(o)}
-        >
-          {o}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 function buildOccurrencePayloadFromImportedClass(clase, classPayload = {}) {
@@ -101,6 +86,8 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
   const [modoPublicacion, setModoPublicacion] = useState('inmediato') // 'inmediato' | 'automatico' | 'personalizado'
   const [publicarEnCustom, setPublicarEnCustom] = useState('')   // datetime-local string
   const [cargando,        setCargando]        = useState(false)
+  const [importando,      setImportando]      = useState(false)
+  const [importProgress,  setImportProgress]  = useState({ done: 0, total: 0 })
   const fileInputRef = useRef(null)
 
   // Fecha/hora de publicaciÃƒÂ³n efectiva segÃƒÂºn el modo seleccionado
@@ -246,18 +233,45 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
       toast.error('Selecciona la fecha y hora de publicación')
       return
     }
-    await onImportar(clasesParseadas.map(c => ({ ...c, ...(publicarEnFinal ? { publicarEn: publicarEnFinal } : {}) })))
-    const msg = publicarEnFinal
-      ? `${clasesParseadas.length} clase${clasesParseadas.length !== 1 ? 's' : ''} programadas para ${new Date(publicarEnFinal).toLocaleString('es-MX', { weekday:'short', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}`
-      : `${clasesParseadas.length} clase${clasesParseadas.length !== 1 ? 's' : ''} publicadas inmediatamente`
-    toast.success(msg)
-    onClose()
+    setImportando(true)
+    setImportProgress({ done: 0, total: clasesParseadas.length })
+    try {
+      await onImportar(
+        clasesParseadas.map(c => ({ ...c, ...(publicarEnFinal ? { publicarEn: publicarEnFinal } : {}) })),
+        { onProgress: (done, total) => setImportProgress({ done, total }) }
+      )
+      const msg = publicarEnFinal
+        ? `${clasesParseadas.length} clase${clasesParseadas.length !== 1 ? 's' : ''} programadas para ${new Date(publicarEnFinal).toLocaleString('es-MX', { weekday:'short', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}`
+        : `${clasesParseadas.length} clase${clasesParseadas.length !== 1 ? 's' : ''} publicadas inmediatamente`
+      toast.success(msg)
+      onClose()
+    } finally {
+      setImportando(false)
+    }
   }
 
   return (
-    <div className={styles.modalOverlay} style={{ display: 'flex' }} onClick={onClose}>
+    <div className={styles.modalOverlay} style={{ display: 'flex' }} onClick={importando ? undefined : onClose}>
       <div className={styles.modal} style={{ maxWidth: 680, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <h2 className={styles.modalTitle}>Importar clases desde Excel</h2>
+        {importando && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16,
+            padding: '12px 16px', borderRadius: 10,
+            background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)',
+          }}>
+            <span style={{ fontSize: 22, display: 'inline-block', animation: 'spin 1.2s linear infinite' }}>🕐</span>
+            <div>
+              <div style={{ fontFamily: 'var(--font-body)', fontWeight: 600, color: 'rgba(255,255,255,0.92)' }}>
+                Subiendo clases... {importProgress.done} de {importProgress.total}
+              </div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2 }}>
+                No cierres esta ventana, espera a que termine de subir todas las clases.
+              </div>
+            </div>
+          </div>
+        )}
+        <style>{'@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }'}</style>
 
         {/* Ã¢â€â‚¬Ã¢â€â‚¬ Botones de acciÃƒÂ³n Ã¢â€â‚¬Ã¢â€â‚¬ */}
         <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
@@ -456,10 +470,39 @@ function ModalImportarClases({ coaches, onImportar, onClose }) {
         )}
 
         <div className={styles.modalActions}>
-          <button className={`${styles.btn} ${styles.btnGhost}`} onClick={onClose}>Cancelar</button>
+          <button
+            className={`${styles.btn} ${styles.btnGhost}`}
+            onClick={onClose}
+            disabled={importando}
+            style={{
+              background: 'rgba(255,255,255,0.14)',
+              border: '1px solid rgba(255,255,255,0.28)',
+              color: '#fff',
+              fontWeight: 600,
+              opacity: importando ? 0.5 : 1,
+              cursor: importando ? 'not-allowed' : 'pointer',
+            }}
+          >
+            Cancelar
+          </button>
           {clasesParseadas.length > 0 && (
-            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={confirmar}>
-              {publicarEnFinal ? '🕐 ' : '⚡ '}Cargar {clasesParseadas.length} clase{clasesParseadas.length !== 1 ? 's' : ''}
+            <button
+              className={`${styles.btn} ${styles.btnPrimary}`}
+              onClick={confirmar}
+              disabled={importando}
+              style={{
+                background: 'linear-gradient(135deg, #b3232e, #d6303c)',
+                border: '1px solid rgba(255,255,255,0.15)',
+                color: '#fff',
+                fontWeight: 700,
+                boxShadow: '0 2px 10px rgba(214,48,60,0.45)',
+                opacity: importando ? 0.7 : 1,
+                cursor: importando ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {importando
+                ? `🕐 Subiendo ${importProgress.done}/${importProgress.total}...`
+                : `${publicarEnFinal ? '🕐 ' : '⚡ '}Cargar ${clasesParseadas.length} clase${clasesParseadas.length !== 1 ? 's' : ''}`}
             </button>
           )}
         </div>
@@ -480,12 +523,14 @@ export default function ClasesSection({
   disciplinas,
   openModal,
   setModalAlumnosClase,
+  setModalWaitlistClase,
   setAlumnoAgregarId,
   setModalEditClase,
   setEditClaseForm,
   claseForm,
   setClaseForm,
   refreshToken = 0,
+  onViewMap,
 }) {
   const { usuario } = useAuthStore()
   const [fechaSeleccionada, setFechaSeleccionada] = useState(() => {
@@ -494,10 +539,14 @@ export default function ClasesSection({
     return hoy
   })
   const [modalImport, setModalImport] = useState(false)
-  const [vistaLista, setVistaLista]   = useState(false)
+  const [vistaMode, setVistaMode]     = useState('semana') // 'dia' | 'semana' | 'lista'
+  const vistaLista = vistaMode === 'lista'
+  const [semanaWeekOff, setSemanaWeekOff] = useState(0)
+  const [semanaOccurrencesByClass, setSemanaOccurrencesByClass] = useState({})
+  const [semanaOccurrencesLoading, setSemanaOccurrencesLoading] = useState(false)
   const [clasesListPage, setClasesListPage] = useState(1)
   const [clasesSearch, setClasesSearch] = useState('')
-  const [clasesStatusFilter, setClasesStatusFilter] = useState('activa')
+  const [clasesStatusFilter, setClasesStatusFilter] = useState('Todas')
   const [clasesCoachFilter, setClasesCoachFilter] = useState('Todos')
   const [apiListState, setApiListState] = useState({
     items: [],
@@ -584,13 +633,28 @@ export default function ClasesSection({
     eliminarClaseConReservas(claseId)
   }, [canDeleteClass, clasesListPage, fetchApiClasesPage, queryClient, useApiClasses])
 
-  const handleImportar = async (clases) => {
+  const handleCancelOccurrence = useCallback(async (classId, occurrenceId) => {
+    if (!canUpdateClass) {
+      throw new Error('No tienes permisos para cancelar clases.')
+    }
+    if (!useApiClasses) {
+      throw new Error('Cancelar clase con reembolso solo esta disponible en modo API.')
+    }
+    const result = await cancelOccurrenceApi(classId, occurrenceId)
+    await invalidateClassSideEffects(queryClient, { classId, occurrenceId })
+    await useClasesStore.getState().loadClasesFromApi({ force: true, status: 'programada' })
+    await fetchApiClasesPage(clasesListPage)
+    return result
+  }, [canUpdateClass, clasesListPage, fetchApiClasesPage, queryClient, useApiClasses])
+
+  const handleImportar = async (clases, { onProgress } = {}) => {
     if (!canCreateClass) {
       toast.error('No tienes permisos para crear clases.')
       return
     }
     if (useApiClasses) {
       try {
+        let done = 0
         for (const clase of clases) {
           const payload = buildClaseApiPayload({
             form: {
@@ -605,11 +669,12 @@ export default function ClasesSection({
             const occurrencePayload = buildOccurrencePayloadFromImportedClass(clase, payload)
             await createClassOccurrenceApi(createdClase?.id, occurrencePayload)
           }
-          await invalidateClassSideEffects(queryClient, {
-            classId: createdClase?.id,
-            coachId: createdClase?.coachId ?? createdClase?.coach_id ?? payload.coach_id,
-          })
+          done += 1
+          onProgress?.(done, clases.length)
         }
+        // Una sola invalidación de cache al final, en vez de una por cada clase importada
+        // (hacerlo dentro del loop disparaba ~20 refetches por clase y volvía la importación muy lenta).
+        await invalidateClassSideEffects(queryClient, {})
         await useClasesStore.getState().loadClasesFromApi({ force: true })
         await fetchApiClasesPage(clasesListPage)
         toast.success(`${clases.length} clase${clases.length !== 1 ? 's' : ''} importadas correctamente`)
@@ -640,24 +705,85 @@ export default function ClasesSection({
       ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(searchTerm))
-      const coachValue = String(clasesCoachFilter ?? '').trim()
-      const matchesCoach = !coachValue || coachValue === 'Todos'
-        || String(row.coachId ?? row.coach_id ?? '').trim() === coachValue
       const statusValue = String(clasesStatusFilter ?? '').trim().toLowerCase()
       const rowStatus = String(row.status ?? row.estado ?? '').trim().toLowerCase()
+      // "Cancelada"/"Finalizada" son estados de la ocurrencia, no de la clase base:
+      // no se debe excluir la clase aquí, el filtro real ocurre a nivel de ocurrencia.
       const matchesStatus = !statusValue || statusValue === 'todas'
+        || statusValue === 'cancelada' || statusValue === 'finalizada'
         || (statusValue === 'activa' && ['programada', 'activa', 'active'].includes(rowStatus))
-        || (statusValue === 'cancelada' && rowStatus.includes('cancel'))
-        || (statusValue === 'finalizada' && rowStatus.includes('final'))
         || rowStatus === statusValue
       const matchesDiscipline = !selectedDiscipline
         || normalizeDiscipline(row.discipline ?? row.tipo) === selectedDiscipline
-      return matchesSearch && matchesCoach && matchesStatus && matchesDiscipline
+      return matchesSearch && matchesStatus && matchesDiscipline
     })
-  }, [clasesBaseApi, clasesCoachFilter, clasesSearch, clasesStatusFilter, selectedDiscipline, useApiClasses])
+  }, [clasesBaseApi, clasesSearch, clasesStatusFilter, selectedDiscipline, useApiClasses])
+
+  const DAYS_ABBR_ADMIN = ['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB']
+  const MONTHS_ES_ADMIN = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+
+  const semanaWeekDays = useMemo(() => {
+    const hoy = new Date(); hoy.setHours(0,0,0,0)
+    const dow = hoy.getDay()
+    const lunes = new Date(hoy)
+    lunes.setDate(hoy.getDate() - (dow === 0 ? 6 : dow - 1) + semanaWeekOff * 7)
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(lunes); d.setDate(lunes.getDate() + i)
+      const y = d.getFullYear()
+      const m = String(d.getMonth()+1).padStart(2,'0')
+      const day = String(d.getDate()).padStart(2,'0')
+      return { date: d, isoDate: `${y}-${m}-${day}`, abbr: DAYS_ABBR_ADMIN[d.getDay()], num: d.getDate(), month: MONTHS_ES_ADMIN[d.getMonth()], year: y }
+    })
+  }, [semanaWeekOff])
+
+  const semanaMonthLabel = useMemo(() => {
+    const a = semanaWeekDays[0], b = semanaWeekDays[6]
+    if (a.month === b.month) return `${a.month.toUpperCase()} ${b.year}`
+    return `${a.month.toUpperCase()} — ${b.month.toUpperCase()} ${b.year}`
+  }, [semanaWeekDays])
 
   useEffect(() => {
-    if (!useApiClasses) return
+    if (!useApiClasses || vistaMode !== 'semana' || !clasesApiFiltradasBase.length) {
+      setSemanaOccurrencesByClass({})
+      setSemanaOccurrencesLoading(false)
+      return
+    }
+    const classIds = clasesApiFiltradasBase.map(c => c.id).filter(Boolean)
+    if (!classIds.length) {
+      setSemanaOccurrencesByClass({})
+      setSemanaOccurrencesLoading(false)
+      return
+    }
+    setSemanaOccurrencesLoading(true)
+    let active = true
+    const from = semanaWeekDays[0].isoDate
+    const to   = semanaWeekDays[6].isoDate
+    getOccurrencesForDateRangeApi(classIds, { from, to })
+      .then(data => { if (active) { setSemanaOccurrencesByClass(data ?? {}); setSemanaOccurrencesLoading(false) } })
+      .catch(() => { if (active) setSemanaOccurrencesLoading(false) })
+    return () => { active = false }
+  }, [clasesApiFiltradasBase, semanaWeekDays, useApiClasses, vistaMode, refreshToken])
+
+  const semanaClasesByDay = useMemo(() => {
+    if (vistaMode !== 'semana') return {}
+    const merged = buildAdminClassOccurrenceRows(clasesApiFiltradasBase, semanaOccurrencesByClass)
+    const filtered = filterAdminClassRows(merged, { search: clasesSearch, discipline: clasesFilter, status: clasesStatusFilter, coachId: clasesCoachFilter })
+    const result = {}
+    for (const day of semanaWeekDays) {
+      result[day.isoDate] = filtered.filter(c => c.fecha === day.isoDate).sort((a, b) => (a.hora ?? '').localeCompare(b.hora ?? ''))
+    }
+    return result
+  }, [clasesApiFiltradasBase, clasesCoachFilter, clasesFilter, clasesSearch, clasesStatusFilter, semanaOccurrencesByClass, semanaWeekDays, vistaMode])
+
+
+
+  useEffect(() => {
+    if (!useApiClasses || vistaMode !== 'dia') {
+      setApiOccurrencesByClass({})
+      setApiOccurrencesError('')
+      setApiOccurrencesLoading(false)
+      return
+    }
     const classIds = clasesApiFiltradasBase.map((row) => row.id).filter((id) => id !== null && id !== undefined)
     if (!classIds.length) {
       setApiOccurrencesByClass({})
@@ -755,123 +881,142 @@ export default function ClasesSection({
 
   return (
     <>
-      <div className={styles.sectionTopRow}>
-        <FilterChips
-          options={['Todas', 'Stryde X', 'Slow']}
-          active={clasesFilter}
-          onChange={setClasesFilter}
-        />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            className={styles.searchInput}
-            style={{ minWidth: 180, margin: 0 }}
-            type="search"
-            placeholder="Buscar clase"
-            value={clasesSearch}
-            onChange={(e) => setClasesSearch(e.target.value)}
-          />
-          <select
-            className={styles.searchInput}
-            style={{ minWidth: 160, margin: 0 }}
-            value={clasesStatusFilter}
-            onChange={(e) => setClasesStatusFilter(e.target.value)}
-          >
-            <option value="Todas">Todos los estados</option>
-            <option value="activa">Activa</option>
-            <option value="cancelada">Cancelada</option>
-            <option value="finalizada">Finalizada</option>
-          </select>
-          <select
-            className={styles.searchInput}
-            style={{ minWidth: 180, margin: 0 }}
-            value={clasesCoachFilter}
-            onChange={(e) => setClasesCoachFilter(e.target.value)}
-          >
-            <option value="Todos">Todos los coaches</option>
-            {coaches.map((coach) => (
-              <option key={coach.id ?? coach.coach_id ?? coach.name ?? coach.nombre} value={coach.id ?? coach.coach_id}>
-                {coach.nombre ?? coach.name ?? `Coach #${coach.id ?? coach.coach_id}`}
-              </option>
+      <div className={cal.toolbar}>
+        <div className={cal.toolbarFila}>
+          <div className={cal.chips} role="group" aria-label="Disciplina">
+            {['Todas', 'Stryde X', 'Slow'].map((opcion) => (
+              <button
+                key={opcion}
+                type="button"
+                aria-pressed={clasesFilter === opcion}
+                className={`${cal.chip}${clasesFilter === opcion ? ' ' + cal.chipActivo : ''}`}
+                onClick={() => setClasesFilter(opcion)}
+              >
+                {opcion}
+              </button>
             ))}
-          </select>
+          </div>
+          <div className={cal.toolbarAcciones}>
           {canDeleteClass && selectMode && selectedIds.size > 0 && (
+              <button
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                style={{ background: '#ef4444', borderColor: '#ef4444' }}
+                onClick={async () => {
+                  if (!window.confirm(`¿Eliminar ${selectedIds.size} clase${selectedIds.size > 1 ? 's' : ''}?`)) return
+                  const selectedRows = clasesFiltradas.filter((c) => selectedIds.has(c.id))
+                  const classIdsToDelete = [...new Set(selectedRows.map((c) => resolveClassActionId(c)).filter(Boolean))]
+                  if (classIdsToDelete.length === 0) {
+                    toast.error('No se pudo identificar la clase a eliminar.')
+                    return
+                  }
+                  const results = await Promise.allSettled(
+                    classIdsToDelete.map((id) => handleDeleteClase(id, { refetch: false }))
+                  )
+                  const failed = results.filter((r) => r.status === 'rejected')
+                  if (useApiClasses) {
+                    await useClasesStore.getState().loadClasesFromApi({ force: true })
+                    await fetchApiClasesPage(clasesListPage)
+                  }
+                  const succeededCount = classIdsToDelete.length - failed.length
+                  if (failed.length > 0) {
+                    toast.error(
+                      succeededCount > 0
+                        ? `${succeededCount} clase${succeededCount > 1 ? 's' : ''} eliminada${succeededCount > 1 ? 's' : ''}, ${failed.length} fallaron`
+                        : `No se pudo eliminar ${failed.length > 1 ? 'las clases' : 'la clase'}`
+                    )
+                  } else {
+                    toast.success(`${succeededCount} clase${succeededCount > 1 ? 's eliminadas' : ' eliminada'}`)
+                  }
+                  setSelectedIds(new Set())
+                  setSelectMode(false)
+                }}
+              >
+                 🗑 Eliminar ({selectedIds.size})
+              </button>
+            )}
             <button
-              className={`${styles.btn} ${styles.btnPrimary}`}
-              style={{ background: '#ef4444', borderColor: '#ef4444' }}
+              className={`${styles.btn} ${selectMode ? styles.btnSecondary : styles.btnGhost}`}
               onClick={async () => {
-                if (!window.confirm(`¿Eliminar ${selectedIds.size} clase${selectedIds.size > 1 ? 's' : ''}?`)) return
-                await Promise.all([...selectedIds].map((id) => handleDeleteClase(id, { refetch: false })))
-                if (useApiClasses) {
-                  await useClasesStore.getState().loadClasesFromApi({ force: true })
-                  await fetchApiClasesPage(clasesListPage)
+                if (!canDeleteClass && !selectMode) {
+                  toast.error('No tienes permisos para eliminar clases.')
+                  return
                 }
-                toast.success(`${selectedIds.size} clase${selectedIds.size > 1 ? 's eliminadas' : ' eliminada'}`)
+                setSelectMode(v => !v)
                 setSelectedIds(new Set())
-                setSelectMode(false)
               }}
             >
-               🗑 Eliminar ({selectedIds.size})
+              {selectMode ? '✕ Cancelar' : '☑ Seleccionar'}
             </button>
-          )}
-          <button
-            className={`${styles.btn} ${selectMode ? styles.btnSecondary : styles.btnGhost}`}
-            onClick={async () => {
-              if (!canDeleteClass && !selectMode) {
-                toast.error('No tienes permisos para eliminar clases.')
-                return
-              }
-              setSelectMode(v => !v)
-              setSelectedIds(new Set())
-            }}
-          >
-            {selectMode ? '✕ Cancelar' : '☑ Seleccionar'}
-          </button>
-          {!selectMode && (
-            <>
-              {/* Vista toggle */}
-              <div style={{ display: 'flex', gap: 4, marginRight: 4 }}>
-                <button
-                  onClick={() => setVistaLista(false)}
-                  style={{
-                    padding: '6px 14px', borderRadius: 8, fontSize: 12,
-                    fontFamily: 'var(--font-body)', cursor: 'pointer',
-                    background: !vistaLista ? 'rgba(123,31,46,0.15)' : 'transparent',
-                    border: !vistaLista ? '1px solid rgba(123,31,46,0.4)' : '1px solid var(--neutral-border)',
-                    color: !vistaLista ? '#E8A4AD' : 'var(--text-muted)',
-                  }}
-                >
-                  📅 Calendario
-                </button>
-                <button
-                  onClick={() => setVistaLista(true)}
-                  style={{
-                    padding: '6px 14px', borderRadius: 8, fontSize: 12,
-                    fontFamily: 'var(--font-body)', cursor: 'pointer',
-                    background: vistaLista ? 'rgba(123,31,46,0.15)' : 'transparent',
-                    border: vistaLista ? '1px solid rgba(123,31,46,0.4)' : '1px solid var(--neutral-border)',
-                    color: vistaLista ? '#E8A4AD' : 'var(--text-muted)',
-                  }}
-                >
-                  ☰ Lista
-                </button>
-              </div>
+            {!selectMode && (
+              <>
+              <div className={cal.vistaToggle} role="group" aria-label="Vista">
+                  {[
+                    { key: 'semana', label: '📅 Calendario' },
+                    { key: 'dia',    label: '⬛ Semana' },
+                  ].map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={vistaMode === key}
+                      onClick={() => setVistaMode(key)}
+                      className={`${cal.vistaBtn}${vistaMode === key ? ' ' + cal.vistaBtnActivo : ''}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               {canCreateClass && (
-                <>
-                  <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setModalImport(true)}>
-                    📊 Importar Excel
-                  </button>
-                  <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('clase')}>
-                    + Nueva Clase
-                  </button>
-                </>
-              )}
-            </>
-          )}
+                  <>
+                    <button className={`${styles.btn} ${styles.btnGhost}`} onClick={() => setModalImport(true)}>
+                      📊 Importar Excel
+                    </button>
+                    <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => openModal('clase')}>
+                      + Nueva Clase
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <div className={cal.filtros}>
+            <input
+              className={cal.filtro}
+              aria-label="Buscar clase"
+              type="search"
+              placeholder="Buscar clase"
+              value={clasesSearch}
+              onChange={(e) => setClasesSearch(e.target.value)}
+            />
+            <select
+              className={cal.filtro}
+              aria-label="Filtrar por estado"
+              value={clasesStatusFilter}
+              onChange={(e) => setClasesStatusFilter(e.target.value)}
+            >
+              <option value="Todas">Todos los estados</option>
+              <option value="activa">Activa</option>
+              <option value="cancelada">Cancelada</option>
+              <option value="finalizada">Finalizada</option>
+            </select>
+            <select
+              className={cal.filtro}
+              aria-label="Filtrar por coach"
+              value={clasesCoachFilter}
+              onChange={(e) => setClasesCoachFilter(e.target.value)}
+            >
+              <option value="Todos">Todos los coaches</option>
+              {coaches.map((coach) => (
+                <option key={coach.id ?? coach.coach_id ?? coach.name ?? coach.nombre} value={coach.id ?? coach.coach_id}>
+                  {coach.nombre ?? coach.name ?? `Coach #${coach.id ?? coach.coach_id}`}
+                </option>
+              ))}
+            </select>
         </div>
       </div>
 
       {/* Ã¢â€â‚¬Ã¢â€â‚¬ Vista Calendario Ã¢â€â‚¬Ã¢â€â‚¬ */}
-      {!vistaLista && (
+      {vistaMode === 'dia' && (
         <>
           {/* Toolbar de selecciÃƒÂ³n */}
           {selectMode && (() => {
@@ -936,6 +1081,7 @@ export default function ClasesSection({
               renderItem={(c) => {
                 const pct          = c.cupoMax > 0 ? Math.round((c.cupoActual / c.cupoMax) * 100) : 0
                 const isPasada = (() => {
+                  if (c.fin) return new Date(c.fin) < new Date()
                   if (!c.fecha) return false
                   const timeToken = getClassTimeToken(c)
                   const [h, m] = (timeToken || '00:00').split(':').map(Number)
@@ -943,8 +1089,10 @@ export default function ClasesSection({
                   fin.setHours(h + Math.floor((c.duracion || 50) / 60), m + (c.duracion || 50) % 60)
                   return fin < new Date()
                 })()
-                const statusTag    = isPasada ? 'gray' : pct >= 100 ? 'red' : pct >= 80 ? 'yellow' : 'green'
-                const statusLabel  = isPasada ? 'Finalizada' : pct >= 100 ? 'Llena' : pct >= 80 ? 'Casi llena' : 'Abierta'
+                const isCancelada  = String(c.status ?? c.estado ?? '').trim().toLowerCase() === 'cancelada'
+                const isBlocked    = isCancelada || isPasada
+                const statusTag    = isCancelada ? 'red' : isPasada ? 'gray' : pct >= 100 ? 'red' : pct >= 80 ? 'yellow' : 'green'
+                const statusLabel  = isCancelada ? 'Cancelada' : isPasada ? 'Finalizada' : pct >= 100 ? 'Llena' : pct >= 80 ? 'Casi llena' : 'Abierta'
                 const isProgramada = c.publicarEn && new Date(c.publicarEn) > new Date()
                 const isSelected   = selectedIds.has(c.id)
                 const classActionId = resolveClassActionId(c)
@@ -1002,6 +1150,7 @@ export default function ClasesSection({
                       <div className={styles.claseMeta}>{getClassDisplayTime(c)} · {c.duracion} min · {c.coachNombre}</div>
                     </div>
                     <Tag color={isSlowDiscipline(c.discipline ?? c.classDiscipline ?? c.tipo) ? 'blue' : 'pink'}>{isSlowDiscipline(c.discipline ?? c.classDiscipline ?? c.tipo) ? 'Slow' : 'Stryde X'}</Tag>
+                    <div className={styles.claseActions}>
                     <div className={styles.claseSpots}>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>{c.cupoActual}/{c.cupoMax} lugares</div>
                       <div className={styles.spotsBar}>
@@ -1025,20 +1174,40 @@ export default function ClasesSection({
                         </span>
                       )
                     })()}
-                    {!selectMode && <div style={{ display: 'flex', gap: 6 }}>
+                    {!selectMode && <div style={{ display: 'flex', gap: 4 }}>
                       <button
                         className={`${styles.btn} ${styles.btnSecondary}`}
-                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        style={{ padding: '6px 9px', fontSize: 13 }}
                         onClick={async () => { setModalAlumnosClase(c); setAlumnoAgregarId('') }}
                         disabled={!canReadRoster}
                         title={canReadRoster ? 'Ver alumnos' : 'No tienes permisos para ver alumnos'}
                       >
                         👥{c.cupoActual}
                       </button>
-                      {canUpdateClass && (
+                      {c.cupoActual >= c.cupoMax && (
                         <button
                           className={`${styles.btn} ${styles.btnGhost}`}
-                          style={{ padding: '6px 12px', fontSize: 12 }}
+                          style={{ padding: '6px 9px', fontSize: 13, color: '#F59E0B', borderColor: 'rgba(245,158,11,0.3)' }}
+                          onClick={() => setModalWaitlistClase(c)}
+                          title="Ver lista de espera en tiempo real"
+                        >
+                          ⏳
+                        </button>
+                      )}
+                      {onViewMap && (c.occurrenceId ?? c.occurrence_id) && ['slow','stryde'].includes(normalizeDiscipline(c.discipline ?? c.classDiscipline ?? c.tipo)) && (
+                        <button
+                          className={`${styles.btn} ${styles.btnGhost}`}
+                          style={{ padding: '6px 8px', fontSize: 13 }}
+                          title="Ver mapa de asientos"
+                          onClick={() => onViewMap(c)}
+                        >
+                          🗺️
+                        </button>
+                      )}
+                      {canUpdateClass && !isBlocked && (
+                        <button
+                          className={`${styles.btn} ${styles.btnGhost}`}
+                          style={{ padding: '6px 9px', fontSize: 14 }}
                           onClick={async () => {
                             const classActionId = resolveClassActionId(c)
                             if (!classActionId) {
@@ -1063,13 +1232,43 @@ export default function ClasesSection({
                             })
                           }}
                         >
-                          ✏️ Editar
+                          ✏️
                         </button>
                       )}
-                      {canDeleteClass && (
+                      {canUpdateClass && !isBlocked && (c.occurrenceId ?? c.occurrence_id) && (
                         <button
                           className={`${styles.btn} ${styles.btnGhost}`}
-                          style={{ padding: '6px 8px', fontSize: 12, color: '#ef4444' }}
+                          style={{ padding: '6px 9px', fontSize: 14, color: '#f59e0b' }}
+                          title="Cancelar esta sesión y reembolsar créditos"
+                          onClick={async () => {
+                            const occurrenceActionId = c.occurrenceId ?? c.occurrence_id
+                            if (!classActionId || !occurrenceActionId) {
+                              toast.error('No se pudo identificar la sesión para cancelar.')
+                              return
+                            }
+                            if (!window.confirm(`¿Cancelar la sesión "${c.nombre}"? Se cancelarán todas las reservas y se devolverán los créditos correspondientes a cada cliente.`)) return
+                            await toast.promise(
+                              handleCancelOccurrence(classActionId, occurrenceActionId),
+                              {
+                                loading: 'Cancelando, espera un momento...',
+                                success: (result) => {
+                                  logClaseEliminada({ nombre: c.nombre, coachNombre: c.coachNombre })
+                                  return result.cancelledReservations > 0
+                                    ? `Clase cancelada. Se reembolsaron ${result.creditsRefunded} crédito(s) a ${result.affectedClients} cliente(s).`
+                                    : 'Clase cancelada.'
+                                },
+                                error: (error) => error?.message ?? 'No se pudo cancelar la sesión.',
+                              }
+                            )
+                          }}
+                        >
+                          🚫
+                        </button>
+                      )}
+                      {canDeleteClass && !isBlocked && (
+                        <button
+                          className={`${styles.btn} ${styles.btnGhost}`}
+                          style={{ padding: '6px 9px', fontSize: 14, color: '#ef4444' }}
                           onClick={async () => {
                             if (!window.confirm(`¿Eliminar la clase "${c.nombre}"?`)) return
                             if (!classActionId) {
@@ -1085,6 +1284,7 @@ export default function ClasesSection({
                         </button>
                       )}
                     </div>}
+                    </div>
                   </div>
                 )
               }}
@@ -1105,7 +1305,183 @@ export default function ClasesSection({
       )}
 
       {/* Ã¢â€â‚¬Ã¢â€â‚¬ Vista Lista Ã¢â€â‚¬Ã¢â€â‚¬ */}
-      {vistaLista && (() => {
+      {/* Vista Semana */}
+      {vistaMode === 'semana' && (
+        <div style={{ overflowX: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+            <button
+              onClick={() => setSemanaWeekOff(w => w - 1)}
+              style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid var(--neutral-border)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', fontSize: 18 }}
+            >&lsaquo;</button>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>{semanaMonthLabel}</span>
+            <button onClick={() => setSemanaWeekOff(w => w + 1)} style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid var(--neutral-border)', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-primary)', fontSize: 18 }}>&rsaquo;</button>
+            {semanaOccurrencesLoading && <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#93c5fd' }}>Cargando...</span>}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(170px, 1fr))', gap: 10, minWidth: 1260 }}>
+            {semanaWeekDays.map((day) => {
+              const hoyLocal = new Date()
+              const hoyIso = `${hoyLocal.getFullYear()}-${String(hoyLocal.getMonth() + 1).padStart(2, '0')}-${String(hoyLocal.getDate()).padStart(2, '0')}`
+              const isToday = day.isoDate === hoyIso
+              const clasesDia = semanaClasesByDay[day.isoDate] ?? []
+              return (
+                <div key={day.isoDate} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className={`${cal.diaCabecera}${isToday ? ' ' + cal.diaHoy : ''}`}>
+                    <div className={cal.diaAbbr}>{isToday ? `HOY · ${day.abbr}` : day.abbr}</div>
+                    <div className={cal.diaNum}>{day.num}</div>
+                    <div className={cal.diaConteo}>
+                      {clasesDia.length === 0 ? 'Sin clases' : `${clasesDia.length} clase${clasesDia.length === 1 ? '' : 's'}`}
+                    </div>
+                  </div>
+                  {clasesDia.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '20px 8px', color: 'rgba(255,255,255,0.2)', fontFamily: 'var(--font-body)', fontSize: 12 }}>-</div>
+                  ) : clasesDia.map((c, ci) => {
+                    const isSlowCls = isSlowDiscipline(c.discipline ?? c.classDiscipline ?? c.tipo)
+                    const pct = c.cupoMax > 0 ? Math.round((c.cupoActual / c.cupoMax) * 100) : 0
+                    const isPasada = (() => {
+                      if (!c.fecha) return false
+                      const tok = getClassTimeToken(c)
+                      const [hh, mm] = (tok || '00:00').split(':').map(Number)
+                      const fin = new Date(c.fecha + 'T00:00:00')
+                      fin.setHours(hh + Math.floor((c.duracion||50)/60), mm + (c.duracion||50)%60)
+                      return fin < new Date()
+                    })()
+                    const isCancelada = String(c.status ?? c.estado ?? '').trim().toLowerCase() === 'cancelada'
+                    const isBlocked = isCancelada || isPasada
+                    const classActionId = resolveClassActionId(c)
+                    const coachNombreCard = String(c.coachNombre ?? '').trim() || 'Sin asignar'
+                    const cardClase = [
+                      cal.card,
+                      isSlowCls ? cal.cardSlow : '',
+                      isCancelada ? cal.cardCancelada : '',
+                      isBlocked ? cal.cardApagada : '',
+                    ].filter(Boolean).join(' ')
+                    return (
+                      <div key={ci} className={cardClase}>
+                        <div className={cal.cardArriba}>
+                          <span className={cal.cardHora}>{getClassDisplayTime(c)}</span>
+                          <span className={cal.cardDisciplina}>{isSlowCls ? 'SLOW' : 'STRYDE X'}</span>
+                        </div>
+                        <div className={cal.cardNombre}>{c.nombre}</div>
+                        <div className={cal.cardCoach}>
+                          <span className={cal.coachInicial} aria-hidden="true">{coachNombreCard.charAt(0).toUpperCase()}</span>
+                          <span>{coachNombreCard}</span>
+                        </div>
+                        <div className={cal.cupo}>
+                          <div
+                            className={cal.cupoBarra}
+                            role="progressbar"
+                            aria-label="Lugares ocupados"
+                            aria-valuemin={0}
+                            aria-valuemax={c.cupoMax || 0}
+                            aria-valuenow={c.cupoActual || 0}
+                          >
+                            <div
+                              className={cal.cupoRelleno}
+                              style={{
+                                width: Math.min(pct, 100) + '%',
+                                background: pct >= 90
+                                  ? 'linear-gradient(90deg, #f87171, #ef4444)'
+                                  : pct >= 60
+                                    ? 'linear-gradient(90deg, #facc15, #eab308)'
+                                    : 'linear-gradient(90deg, #4ade80, #22c55e)',
+                              }}
+                            />
+                          </div>
+                          <span className={cal.cupoTexto}>{c.cupoActual}/{c.cupoMax}</span>
+                        </div>
+                        <span className={cal.estado} style={{ background: isCancelada ? 'rgba(239,68,68,0.12)' : isPasada ? 'rgba(255,255,255,0.06)' : pct >= 100 ? 'rgba(239,68,68,0.12)' : pct >= 80 ? 'rgba(234,179,8,0.14)' : 'rgba(34,197,94,0.12)', color: isCancelada ? '#f87171' : isPasada ? 'rgba(255,255,255,0.5)' : pct >= 100 ? '#f87171' : pct >= 80 ? '#facc15' : '#4ade80' }}>
+                          {isCancelada ? 'Cancelada' : isPasada ? 'Finalizada' : pct >= 100 ? 'Llena' : pct >= 80 ? 'Casi llena' : 'Abierta'}
+                        </span>
+                        <div className={cal.acciones}>
+                          {canReadRoster && (
+                            <button
+                              onClick={() => { setModalAlumnosClase(c); setAlumnoAgregarId('') }}
+                              title='Ver alumnos'
+                              className={cal.accion}
+                              aria-label={`Ver alumnos (${c.cupoActual})`}
+                            >
+                              👥{c.cupoActual}
+                            </button>
+                          )}
+                          {c.cupoActual >= c.cupoMax && (
+                            <button
+                              onClick={() => setModalWaitlistClase(c)}
+                              title='Ver lista de espera en tiempo real'
+                              className={`${cal.accion} ${cal.accionAviso}`}
+                              aria-label="Ver lista de espera"
+                            >
+                              ⏳
+                            </button>
+                          )}
+                          {canUpdateClass && !isBlocked && (
+                            <button
+                              onClick={() => {
+                                if (!classActionId) { toast.error('No se pudo identificar la clase.'); return }
+                                setModalEditClase({ ...c, id: classActionId })
+                                    setEditClaseForm({ nombre: c.nombre, tipo: c.tipo, coach: c.coachNombre === 'Sin asignar' ? '' : c.coachNombre, dia: c.dia, hora: c.hora, duracion: String(c.duracion||50), cupoMax: String(c.cupoMax||15), descripcion: c.descripcion||'', publicarEn: c.publicarEn ? new Date(c.publicarEn).toISOString().slice(0,16) : '', fecha: c.fecha ?? '' })
+                              }}
+                              title='Editar'
+                              className={cal.accion}
+                              aria-label="Editar clase"
+                            >
+                              ✏️
+                            </button>
+                          )}
+                          {canUpdateClass && !isBlocked && (c.occurrenceId ?? c.occurrence_id) && (
+                            <button
+                              onClick={async () => {
+                                const occurrenceActionId = c.occurrenceId ?? c.occurrence_id
+                                if (!classActionId || !occurrenceActionId) { toast.error('No se pudo identificar la sesión.'); return }
+                                if (!window.confirm(`¿Cancelar la sesión "${c.nombre}"? Se cancelarán todas las reservas y se devolverán los créditos correspondientes a cada cliente.`)) return
+                                await toast.promise(
+                                  handleCancelOccurrence(classActionId, occurrenceActionId),
+                                  {
+                                    loading: 'Cancelando, espera un momento...',
+                                    success: (result) => {
+                                      logClaseEliminada({ nombre: c.nombre, coachNombre: c.coachNombre })
+                                      return result.cancelledReservations > 0
+                                        ? `Clase cancelada. Se reembolsaron ${result.creditsRefunded} crédito(s) a ${result.affectedClients} cliente(s).`
+                                        : 'Clase cancelada.'
+                                    },
+                                    error: (error) => error?.message ?? 'No se pudo cancelar la sesión.',
+                                  }
+                                )
+                              }}
+                              title='Cancelar esta sesión y reembolsar créditos'
+                              className={`${cal.accion} ${cal.accionAviso}`}
+                              aria-label="Cancelar esta sesión"
+                            >
+                              🚫
+                            </button>
+                          )}
+                          {canDeleteClass && !isBlocked && (
+                            <button
+                              onClick={async () => {
+                                if (!window.confirm('Eliminar clase: ' + c.nombre + '?')) return
+                                if (!classActionId) { toast.error('No se pudo identificar la clase.'); return }
+                                await handleDeleteClase(classActionId)
+                                logClaseEliminada({ nombre: c.nombre, coachNombre: c.coachNombre })
+                                toast.success('Clase eliminada')
+                              }}
+                              title='Eliminar'
+                              className={`${cal.accion} ${cal.accionPeligro}`}
+                              aria-label="Eliminar clase"
+                            >
+                              🗑️
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+            {vistaLista && (() => {
         const isSlow = (tipo) => isSlowDiscipline(tipo)
         const sourceList = (useBackendPaginationInList && apiListState.isPaginated)
           ? (apiListState.items ?? [])
@@ -1183,6 +1559,8 @@ export default function ClasesSection({
                     fin.setHours(h, m, 0, 0)
                     return fin <= new Date()
                   })()
+                  const isCancelada = String(c.status ?? c.estado ?? '').trim().toLowerCase() === 'cancelada'
+                  const isBlocked   = isCancelada || isFinalizada
                   const esLlena  = c.cupoActual >= c.cupoMax
                   const enEspera = getPorClase(c.id)
                   return (
@@ -1231,11 +1609,11 @@ export default function ClasesSection({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{
                             fontSize: 10, padding: '2px 8px', borderRadius: 20,
-                            background: isFinalizada ? 'rgba(255,255,255,0.05)' : esLlena ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)',
-                            color: isFinalizada ? 'rgba(255,255,255,0.3)' : esLlena ? '#ef4444' : '#22c55e',
-                            border: `1px solid ${isFinalizada ? 'rgba(255,255,255,0.08)' : esLlena ? 'rgba(239,68,68,0.25)' : 'rgba(34,197,94,0.25)'}`,
+                            background: isCancelada ? 'rgba(239,68,68,0.12)' : isFinalizada ? 'rgba(255,255,255,0.05)' : esLlena ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)',
+                            color: isCancelada ? '#ef4444' : isFinalizada ? 'rgba(255,255,255,0.3)' : esLlena ? '#ef4444' : '#22c55e',
+                            border: `1px solid ${isCancelada ? 'rgba(239,68,68,0.25)' : isFinalizada ? 'rgba(255,255,255,0.08)' : esLlena ? 'rgba(239,68,68,0.25)' : 'rgba(34,197,94,0.25)'}`,
                           }}>
-                            {isFinalizada ? 'Finalizada' : esLlena ? 'Llena' : 'Abierta'}
+                            {isCancelada ? 'Cancelada' : isFinalizada ? 'Finalizada' : esLlena ? 'Llena' : 'Abierta'}
                           </span>
                           {esLlena && enEspera.length > 0 && (
                             <span style={{
@@ -1258,7 +1636,16 @@ export default function ClasesSection({
                           >
                             👥
                           </button>
-                          {canUpdateClass && (
+                          {c.cupoActual >= c.cupoMax && (
+                            <button
+                              onClick={() => setModalWaitlistClase(c)}
+                              title="Ver lista de espera en tiempo real"
+                              style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid rgba(245,158,11,0.3)', background: 'transparent', color: '#F59E0B', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              ⏳
+                            </button>
+                          )}
+                          {canUpdateClass && !isBlocked && (
                             <button
                               onClick={async () => {
                                 const classActionId = resolveClassActionId(c)
@@ -1267,7 +1654,7 @@ export default function ClasesSection({
                                   return
                                 }
                                 setModalEditClase({ ...c, id: classActionId })
-                                const coachNombre = c.coachNombre === 'Sin asignar' ? '' : c.coachNombre
+                                    const coachNombre = c.coachNombre === 'Sin asignar' ? '' : c.coachNombre
                                 setEditClaseForm({
                                   nombre: c.nombre,
                                   tipo: c.tipo,
@@ -1287,7 +1674,37 @@ export default function ClasesSection({
                               ✏️
                             </button>
                           )}
-                          {canDeleteClass && (
+                          {canUpdateClass && !isBlocked && (c.occurrenceId ?? c.occurrence_id) && (
+                            <button
+                              onClick={async () => {
+                                const classActionId = resolveClassActionId(c)
+                                const occurrenceActionId = c.occurrenceId ?? c.occurrence_id
+                                if (!classActionId || !occurrenceActionId) {
+                                  toast.error('No se pudo identificar la sesión para cancelar.')
+                                  return
+                                }
+                                if (!window.confirm(`¿Cancelar la sesión "${c.nombre}"? Se cancelarán todas las reservas y se devolverán los créditos correspondientes a cada cliente.`)) return
+                                await toast.promise(
+                                  handleCancelOccurrence(classActionId, occurrenceActionId),
+                                  {
+                                    loading: 'Cancelando, espera un momento...',
+                                    success: (result) => {
+                                      logClaseEliminada({ nombre: c.nombre, coachNombre: c.coachNombre })
+                                      return result.cancelledReservations > 0
+                                        ? `Clase cancelada. Se reembolsaron ${result.creditsRefunded} crédito(s) a ${result.affectedClients} cliente(s).`
+                                        : 'Clase cancelada.'
+                                    },
+                                    error: (error) => error?.message ?? 'No se pudo cancelar la sesión.',
+                                  }
+                                )
+                              }}
+                              title="Cancelar esta sesión y reembolsar créditos"
+                              style={{ width: 28, height: 28, borderRadius: 6, border: '1px solid rgba(245,158,11,0.3)', background: 'transparent', color: '#f59e0b', cursor: 'pointer', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              🚫
+                            </button>
+                          )}
+                          {canDeleteClass && !isBlocked && (
                             <button
                               onClick={async () => {
                                 if (!window.confirm(`¿Eliminar la clase "${c.nombre}"?`)) return

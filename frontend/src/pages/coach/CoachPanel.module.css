@@ -13,7 +13,8 @@
   --success: #5CB97A;
   --warning: #E8924A;
   --danger: #E85A5A;
-  --font-display: 'Cormorant Garamond', serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-marca: 'Playfair Display', Georgia, serif;
   --font-body: 'DM Sans', sans-serif;
   --font-mono: 'DM Mono', monospace;
   --sidebar-w: 240px;
@@ -37,7 +38,7 @@
 /* ── SIDEBAR ───────────────────────────────────────────────────────────────── */
 .sidebar {
   width: var(--sidebar-w);
-  height: 100vh;
+  height: 100dvh;
   background: var(--dark-2);
   border-right: 1px solid var(--muted-2);
   display: flex;
@@ -55,7 +56,7 @@
 }
 
 .logoBrand {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-size: 11px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -64,7 +65,7 @@
 }
 
 .logoStudio {
-  font-family: var(--font-display);
+  font-family: var(--font-marca);
   font-style: italic;
   font-size: 22px;
   color: #fff;
@@ -126,10 +127,17 @@
 }
 
 .navIcon {
-  width: 18px; height: 18px;
+  width: 28px; height: 28px;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
+  border-radius: 8px;
+  color: var(--nav-icon-color, currentColor);
+  background: color-mix(in srgb, var(--nav-icon-color, #fff) 14%, transparent);
 }
+
+.navItem.active .navIcon { color: #fff; background: rgba(255,255,255,0.16); }
+.navSection + .navSection { padding-top: 8px; }
+.navItem { min-height: 44px; }
 
 .badgeCount {
   margin-left: auto;
@@ -166,9 +174,11 @@
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
   font-size: 16px;
-  font-style: italic;
+  font-style: normal;
   flex-shrink: 0;
   color: #fff;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .coachName { font-size: 13px; font-weight: 500; color: #fff; }
@@ -195,7 +205,11 @@
 .logoutBtn:hover { color: var(--danger); background: rgba(232,90,90,0.08); }
 
 .backBtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
+  min-height: 44px;
   margin-top: 4px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
@@ -216,7 +230,7 @@
 .main {
   margin-left: var(--sidebar-w);
   flex: 1;
-  height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -254,8 +268,9 @@
 .topbarLeft h1 {
   font-family: var(--font-display);
   font-size: 22px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .topbarLeft {
@@ -360,10 +375,13 @@
 
 .kpiValue {
   font-family: var(--font-display);
-  font-size: 38px;
+  font-size: clamp(22px, 2.6vw + 8px, 38px);
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.1;
   color: #fff;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  letter-spacing: -0.01em;
 }
 
 .kpiValue span {
@@ -425,9 +443,10 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 17px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
   color: #fff;
+  letter-spacing: -0.01em;
 }
 
 .cardSubtitle { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -709,9 +728,11 @@
   display: flex; align-items: center; justify-content: center;
   font-family: var(--font-display);
   font-size: 14px;
-  font-style: italic;
+  font-style: normal;
   color: #fff;
   flex-shrink: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .studentName { flex: 1; font-size: 13.5px; color: rgba(255,255,255,0.85); }
@@ -834,6 +855,35 @@
   }
 }
 
+@media (max-width: 480px) {
+  .weekDayBtn {
+    padding: 7px 0;
+    border-radius: 10px;
+  }
+
+  .wdbName {
+    font-size: 8px;
+    letter-spacing: 0.06em;
+  }
+
+  .wdbNum {
+    font-size: 15px;
+  }
+
+  .wdbDot {
+    width: 4px;
+    height: 4px;
+  }
+
+  .content {
+    padding: 16px 12px;
+  }
+
+  .searchInput {
+    width: 100%;
+  }
+}
+
 .searchInput::placeholder { color: var(--muted); }
 .searchInput:focus { border-color: rgba(232,164,173,0.4); }
 
@@ -878,7 +928,7 @@
   justify-content: space-between;
 }
 
-.modalTitle { font-family: var(--font-display); font-size: 22px; font-style: italic; font-weight: 400; }
+.modalTitle { font-family: var(--font-display); font-size: 22px; font-style: normal; font-weight: 600; letter-spacing: -0.01em; }
 .modalSub   { font-size: 12px; color: var(--muted); margin-top: 3px; }
 
 .modalClose {
@@ -925,8 +975,9 @@
 .greetingTitle {
   font-family: var(--font-display);
   font-size: 34px;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .greetingSub {

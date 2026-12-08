@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/context/AuthContext'
 import PasswordInput from '@/components/ui/PasswordInput'
+import SocialAuthButtons from '@/components/auth/SocialAuthButtons'
 import {
   clearPendingPackagePurchaseIntent,
   normalizeInternalRedirect,
@@ -17,15 +18,9 @@ const rolDashboard = {
   cajero_pos: '/cajero/dashboard',
 }
 
+// El estilo del campo vive en Login.module.css (.field input); aquí solo el espacio para el ojo.
 const underlineInputStyle = {
-  background: 'transparent',
-  border: 'none',
-  borderBottom: '1.5px solid rgba(0,0,0,0.18)',
-  borderRadius: 0,
-  padding: '10px 40px 10px 0',
-  fontSize: 15,
-  width: '100%',
-  outline: 'none',
+  paddingRight: 48,
 }
 
 function LegalModal({ titulo, children, onClose }) {
@@ -66,18 +61,36 @@ function LegalModal({ titulo, children, onClose }) {
   )
 }
 
+function resolveLoginDestination(user, redirect) {
+  const pendingIntent = readPendingPackagePurchaseIntent()
+  const safePendingRedirect = normalizeInternalRedirect(pendingIntent.redirect)
+  const safeRedirect = normalizeInternalRedirect(redirect)
+  const destination =
+    user.rol === 'cliente'
+      ? safePendingRedirect ?? safeRedirect ?? rolDashboard[user.rol] ?? '/cliente/dashboard'
+      : rolDashboard[user.rol] ?? '/'
+  clearPendingPackagePurchaseIntent()
+  return destination
+}
+
 export default function Login() {
   const location = useLocation()
+  const navigate = useNavigate()
   const reservation = location.state ?? {}
   const redirectFromQuery = normalizeInternalRedirect(new URLSearchParams(location.search).get('redirect'))
   const [mode, setMode] = useState('login')
+
+  const handleSocialSuccess = (user) => {
+    toast.success(`Bienvenido, ${user.nombre.split(' ')[0]}`)
+    navigate(resolveLoginDestination(user, redirectFromQuery), { replace: true })
+  }
 
   return (
     <main className={styles.page}>
       <div className={styles.inner}>
         {mode === 'login' ? (
           <div className={styles.header}>
-            <span className={styles.headerLabel}>BIENVENIDO</span>
+            <span className={styles.headerLabel}>Bienvenido</span>
             <h1 className={styles.headerTitle}>Inicia sesión</h1>
             <p className={styles.headerSubtitle}>
               {reservation.selectedClass
@@ -91,6 +104,7 @@ export default function Login() {
           </div>
         )}
 
+        <div className={styles.card}>
         <div className={styles.toggle}>
           <button
             className={`${styles.toggleBtn} ${mode === 'login' ? styles.toggleActive : ''}`}
@@ -109,6 +123,14 @@ export default function Login() {
         {mode === 'login'
           ? <LoginForm redirect={redirectFromQuery} />
           : <RegisterForm onSuccess={() => setMode('login')} LegalModal={LegalModal} />}
+
+        <SocialAuthButtons onSuccess={handleSocialSuccess} />
+        </div>
+
+        <p className={styles.trust}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          Tu información está protegida.
+        </p>
       </div>
     </main>
   )

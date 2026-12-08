@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
+import ActualizacionApp from '@/components/ui/ActualizacionApp'
 import ErrorBoundary from '@/services/errorBoundary'
 import App from './App'
 import './styles/globals.css'
@@ -40,6 +41,7 @@ createRoot(document.getElementById('root')).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <App />
+        <ActualizacionApp />
         <Toaster
           position="top-right"
           toastOptions={{

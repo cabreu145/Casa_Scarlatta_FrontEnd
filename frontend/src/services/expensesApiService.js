@@ -48,6 +48,7 @@ export async function listExpenses({
   category,
   status,
   paymentMethod,
+  origin,
 } = {}) {
   const endpoints = resolveEndpoints()
   const query = {
@@ -58,6 +59,7 @@ export async function listExpenses({
     category: String(category ?? '').trim() || undefined,
     status: String(status ?? '').trim() || undefined,
     paymentMethod: String(paymentMethod ?? '').trim() || undefined,
+    origin: String(origin ?? '').trim() || undefined,
   }
 
   const cacheKey = JSON.stringify(query)

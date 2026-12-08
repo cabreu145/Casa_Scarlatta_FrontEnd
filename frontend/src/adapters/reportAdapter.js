@@ -89,11 +89,37 @@ function mapFinanceSummary(payload = {}) {
   }
 }
 
+function mapFinanceTransaction(t = {}) {
+  return {
+    fecha: t.fecha ?? null,
+    folio: t.folio ?? t.code ?? t.external_id ?? t.externalId ?? t.payment_id ?? t.paymentId ?? t.mp_id ?? null,
+    concepto: t.concepto ?? '',
+    producto: t.producto ?? null,
+    metodo: t.metodo ?? '—',
+    montoMxn: toNumber(t.monto_mxn ?? t.montoMxn, 0),
+    tipo: t.tipo ?? 'pos',
+    raw: t,
+  }
+}
+
+function mapFinanceItemSummary(item = {}) {
+  return {
+    name: normalizeString(item.name, 'Sin nombre'),
+    itemType: normalizeString(item.item_type ?? item.itemType, 'product'),
+    quantity: toNumber(item.quantity, 0),
+    revenueMxn: toNumber(item.revenue_mxn ?? item.revenueMxn, 0),
+  }
+}
+
 export function mapBackendFinanceReportToFrontend(payload = {}) {
+  const rawTransactions = Array.isArray(payload.transactions) ? payload.transactions : []
+  const rawItemSummary = Array.isArray(payload.item_summary ?? payload.itemSummary) ? (payload.item_summary ?? payload.itemSummary) : []
   return {
     from: payload.from ?? payload.fecha_inicio ?? payload.fechaInicio ?? null,
     to: payload.to ?? payload.fecha_fin ?? payload.fechaFin ?? null,
     summary: mapFinanceSummary(payload),
+    itemSummary: rawItemSummary.map(mapFinanceItemSummary),
+    transactions: rawTransactions.map(mapFinanceTransaction),
     raw: payload,
   }
 }
@@ -179,6 +205,137 @@ export function mapBackendPosReportToFrontend(payload = {}) {
   }
 }
 
+function mapInventoryProductRow(item = {}) {
+  return {
+    productId: item.product_id ?? item.productId ?? null,
+    sku: normalizeString(item.sku, '—'),
+    name: normalizeString(item.name, 'Producto'),
+    stockInicial: toNumber(item.stock_inicial ?? item.stockInicial, 0),
+    entradas: toNumber(item.entradas, 0),
+    ajustes: toNumber(item.ajustes, 0),
+    vendidos: toNumber(item.vendidos, 0),
+    stockActual: toNumber(item.stock_actual ?? item.stockActual, 0),
+    stockMinimo: toNumber(item.stock_minimo ?? item.stockMinimo, 0),
+    estatus: normalizeString(item.estatus, 'OK'),
+  }
+}
+
+function mapInventoryNoMovementItem(item = {}) {
+  return {
+    productId: item.product_id ?? item.productId ?? null,
+    sku: normalizeString(item.sku, '—'),
+    name: normalizeString(item.name, 'Producto'),
+  }
+}
+
+function mapInventoryMovement(item = {}) {
+  return {
+    fecha: item.fecha ?? null,
+    tipo: normalizeString(item.tipo, ''),
+    etiqueta: normalizeString(item.etiqueta, item.tipo ?? ''),
+    cantidad: toNumber(item.cantidad, 0),
+    saldo: toNumber(item.saldo, 0),
+    motivo: item.motivo ?? null,
+    ventaFolio: item.venta_folio ?? item.ventaFolio ?? null,
+  }
+}
+
+export function mapBackendInventoryMovementHistoryToFrontend(payload = {}) {
+  return {
+    productId: payload.product_id ?? payload.productId ?? null,
+    sku: normalizeString(payload.sku, '—'),
+    name: normalizeString(payload.name, 'Producto'),
+    from: payload.from ?? null,
+    to: payload.to ?? null,
+    stockInicial: toNumber(payload.stock_inicial ?? payload.stockInicial, 0),
+    stockFinal: toNumber(payload.stock_final ?? payload.stockFinal, 0),
+    movements: (payload.movements ?? []).map(mapInventoryMovement),
+    raw: payload,
+  }
+}
+
+export function mapBackendInventoryReportToFrontend(payload = {}) {
+  const summary = payload.summary ?? {}
+  return {
+    from: payload.from ?? null,
+    to: payload.to ?? null,
+    summary: {
+      activeProducts: toNumber(summary.active_products ?? summary.activeProducts, 0),
+      productsWithEntries: toNumber(summary.products_with_entries ?? summary.productsWithEntries, 0),
+      unitsSold: toNumber(summary.units_sold ?? summary.unitsSold, 0),
+      currentStockTotal: toNumber(summary.current_stock_total ?? summary.currentStockTotal, 0),
+    },
+    detail: (payload.detail ?? []).map(mapInventoryProductRow),
+    topSold: (payload.top_sold ?? payload.topSold ?? []).map(mapInventoryProductRow),
+    noMovement: (payload.no_movement ?? payload.noMovement ?? []).map(mapInventoryNoMovementItem),
+    outOfStock: (payload.out_of_stock ?? payload.outOfStock ?? []).map(mapInventoryProductRow),
+    reliabilityWarning: payload.reliability_warning ?? payload.reliabilityWarning ?? null,
+    raw: payload,
+  }
+}
+
+function mapClientRetentionDetail(item = {}) {
+  return {
+    userId: item.user_id ?? item.userId ?? null,
+    name: normalizeString(item.name, 'Cliente'),
+    email: normalizeString(item.email, ''),
+    purchasesCount: toNumber(item.purchases_count ?? item.purchasesCount, 0),
+    firstPurchaseAt: item.first_purchase_at ?? item.firstPurchaseAt ?? null,
+    lastPurchaseAt: item.last_purchase_at ?? item.lastPurchaseAt ?? null,
+    daysSinceLastPurchase: toNumber(item.days_since_last_purchase ?? item.daysSinceLastPurchase, 0),
+    lastPackageName: item.last_package_name ?? item.lastPackageName ?? null,
+    lastPackageExpiresAt: item.last_package_expires_at ?? item.lastPackageExpiresAt ?? null,
+    status: normalizeString(item.status, 'nuevo'),
+  }
+}
+
+export function mapBackendClientRetentionReportToFrontend(payload = {}) {
+  const summary = payload.summary ?? {}
+  // Lista = recurrentes activos: más de 2 compras y sin estar en riesgo (el backend ya filtra; se repite por si
+  // responde una versión vieja). Los «en riesgo» solo cuentan en el resumen.
+  const minPurchases = toNumber(summary.min_purchases ?? summary.minPurchases, 3)
+  const detail = (payload.detail ?? []).map(mapClientRetentionDetail).filter((row) => row.purchasesCount >= minPurchases && row.status !== 'en_riesgo')
+  return {
+    riskThresholdDays: toNumber(payload.risk_threshold_days ?? payload.riskThresholdDays, 45),
+    summary: {
+      clientsWithPackagePurchase: toNumber(summary.clients_with_package_purchase ?? summary.clientsWithPackagePurchase, 0),
+      recurringClients: toNumber(summary.recurring_clients ?? summary.recurringClients, 0),
+      recurrenceRatePct: toNumber(summary.recurrence_rate_pct ?? summary.recurrenceRatePct, 0),
+      atRiskClients: toNumber(summary.at_risk_clients ?? summary.atRiskClients, 0),
+      frequentClients: toNumber(summary.frequent_clients ?? summary.frequentClients, detail.length),
+      occasionalClients: toNumber(summary.occasional_clients ?? summary.occasionalClients, 0),
+      minPurchases,
+    },
+    detail,
+    raw: payload,
+  }
+}
+
+function mapClientPackagePurchase(item = {}) {
+  return {
+    fecha: item.fecha ?? null,
+    paquete: normalizeString(item.paquete, 'Paquete'),
+    monto: toNumber(item.monto, 0),
+    origen: normalizeString(item.origen, 'pos'),
+    folio: item.folio ?? null,
+  }
+}
+
+export function mapBackendClientPackagePurchaseHistoryToFrontend(payload = {}) {
+  return {
+    userId: payload.user_id ?? payload.userId ?? null,
+    name: normalizeString(payload.name, 'Cliente'),
+    email: normalizeString(payload.email, ''),
+    purchases: (payload.purchases ?? []).map(mapClientPackagePurchase),
+    courtesies: (payload.courtesies ?? []).map((item = {}) => ({
+      fecha: item.fecha ?? null,
+      paquete: normalizeString(item.paquete, 'Cortesía'),
+      clasesUsadas: toNumber(item.clases_usadas ?? item.clasesUsadas, 0),
+    })),
+    raw: payload,
+  }
+}
+
 function mapCoachItem(item = {}) {
   const id = item.coach_id ?? item.coachId ?? item.id ?? null
   return {
@@ -220,6 +377,8 @@ function mapCoachPaymentsDetailItem(item = {}) {
     className: normalizeString(item.class_name ?? item.className ?? item.name, 'Clase'),
     discipline: normalizeString(item.discipline ?? item.primary_discipline ?? item.primaryDiscipline, 'Sin disciplina'),
     attendees: toNumber(item.attendees ?? item.assistants ?? item.attendance_count ?? item.attendanceCount, 0),
+    courtesyCount: toNumber(item.courtesy_count ?? item.courtesyCount, 0),
+    reservationsCount: toNumber(item.reservations_count ?? item.reservationsCount ?? item.total_reservations ?? item.totalReservations, 0),
     rateMxn,
     payMxn,
     status,
@@ -244,6 +403,7 @@ function mapCoachPaymentsCoach(item = {}) {
     name: normalizeString(item.name ?? item.coach_name ?? item.coachName, 'Coach'),
     classesCount: toNumber(item.classes_count ?? item.classesCount ?? details.length, details.length),
     attendanceCount: toNumber(item.attendance_count ?? item.attendanceCount, 0),
+    courtesyCount: toNumber(item.courtesy_count ?? item.courtesyCount, 0),
     noShowCount: toNumber(item.no_show_count ?? item.noShowCount, 0),
     totalPayMxn,
     missingRateClasses,
@@ -263,6 +423,7 @@ export function mapBackendCoachPaymentsReportToFrontend(payload = {}) {
     coachesCount: toNumber(summary.coaches_count ?? summary.coachesCount, items.length),
     classesCount: toNumber(summary.classes_count ?? summary.classesCount, items.reduce((acc, coach) => acc + coach.classesCount, 0)),
     attendanceCount: toNumber(summary.attendance_count ?? summary.attendanceCount, items.reduce((acc, coach) => acc + coach.attendanceCount, 0)),
+    courtesyCount: toNumber(summary.courtesy_count ?? summary.courtesyCount, items.reduce((acc, coach) => acc + coach.courtesyCount, 0)),
     totalPayMxn: toNumber(summary.total_pay_mxn ?? summary.totalPayMxn, items.reduce((acc, coach) => acc + coach.totalPayMxn, 0)),
     missingRateClasses: toNumber(summary.missing_rate_classes ?? summary.missingRateClasses, items.reduce((acc, coach) => acc + coach.missingRateClasses, 0)),
     items,

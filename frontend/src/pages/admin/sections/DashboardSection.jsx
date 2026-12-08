@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { getDashboardMetrics, getIngresosPorMes, getDistribucionPaquetes,
          getClasesHoy, getUsuariosPorVencer, getUltimasVentas }
   from '@/services/dashboardService'
@@ -16,7 +16,9 @@ import {
   useFinanceRecentSalesQuery,
 } from '@/hooks/useApiQueries'
 import { exportFinanceCsv } from '@/services/financeApiService'
+import { getPackagePromotionsApi } from '@/services/packagePromotionsApiService'
 import DateNavigator from '@/components/ui/DateNavigator'
+import BarrasProporcion from '@/features/finanzas/BarrasProporcion'
 import styles from '../AdminPanel.module.css'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -354,6 +356,18 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
     limit: 10,
     enabled: useApiMode,
   })
+  const [activePromos, setActivePromos] = useState([])
+  const [promosLoading, setPromosLoading] = useState(false)
+
+  useEffect(() => {
+    if (!useApiMode) return
+    setPromosLoading(true)
+    getPackagePromotionsApi({ status: 'active', pageSize: 50 })
+      .then((res) => setActivePromos(res.items ?? []))
+      .catch(() => setActivePromos([]))
+      .finally(() => setPromosLoading(false))
+  }, [useApiMode])
+
   const exportTypes = []
 
   const handleExportFinanceCsv = async (type) => {
@@ -428,8 +442,7 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
             <div style={{
               fontFamily: 'var(--font-display)',
               fontSize: 28,
-              fontStyle: 'italic',
-              fontWeight: 400,
+              fontWeight: 600,
               color: '#fff',
               lineHeight: 1.1,
               marginBottom: 4,
@@ -499,82 +512,223 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
           ))}
         </div>
 
-        <div className={styles.dashGrid} style={{ marginBottom: 20 }}>
+        {/* ── Monitoreo de Promociones ── */}
+        <div className={styles.card} style={{ marginBottom: 20 }}>
+          <div className={styles.cardHeader} style={{ marginBottom: 16 }}>
+            <div>
+              <div className={styles.cardTitle}>Promociones activas</div>
+              <div className={styles.cardSub}>Monitoreo de redenciones en tiempo real</div>
+            </div>
+            <button
+              className={`${styles.btn} ${styles.btnGhost}`}
+              style={{ fontSize: 12 }}
+              onClick={() => showSection('promociones')}
+            >
+              Ver todas →
+            </button>
+          </div>
+
+          {promosLoading ? (
+            <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: 13, fontFamily: 'var(--font-body)', padding: '8px 0' }}>
+              Cargando promociones…
+            </div>
+          ) : activePromos.length === 0 ? (
+            <div style={{ color: 'rgba(255,255,255,0.3)', fontSize: 13, fontFamily: 'var(--font-body)', textAlign: 'center', padding: '20px 0' }}>
+              No hay promociones activas en este momento.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {activePromos.map((promo) => {
+                const used = promo.usedCount ?? 0
+                const limit = promo.usageLimit ?? null
+                const remaining = promo.remainingCount ?? null
+                const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : null
+                const isAgotada = remaining === 0
+                const isBogo = promo.promotionType === 'buy_one_get_one'
+                const typeLabel = isBogo ? '2×1' : promo.discountPercent ? `${promo.discountPercent}% OFF` : 'Promo'
+                const typeColor = isBogo
+                  ? { bg: 'rgba(78,104,85,0.25)', color: '#6B8F72' }
+                  : { bg: 'rgba(184,137,42,0.2)', color: '#D4A843' }
+
+                return (
+                  <div key={promo.id} style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr auto',
+                    gap: '6px 16px',
+                    alignItems: 'center',
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid rgba(255,255,255,0.07)',
+                  }}>
+                    {/* left: name + package + bar */}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                        <span style={{
+                          fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600,
+                          color: 'rgba(255,255,255,0.85)', whiteSpace: 'nowrap',
+                          overflow: 'hidden', textOverflow: 'ellipsis',
+                        }}>
+                          {promo.name}
+                        </span>
+                        <span style={{
+                          fontSize: 9, fontWeight: 800, letterSpacing: '0.12em',
+                          padding: '2px 8px', borderRadius: 20, textTransform: 'uppercase',
+                          background: typeColor.bg, color: typeColor.color,
+                        }}>
+                          {typeLabel}
+                        </span>
+                        {isAgotada && (
+                          <span style={{
+                            fontSize: 9, fontWeight: 800, letterSpacing: '0.1em',
+                            padding: '2px 8px', borderRadius: 20, textTransform: 'uppercase',
+                            background: 'rgba(192,57,43,0.2)', color: '#E74C3C',
+                          }}>
+                            Agotada
+                          </span>
+                        )}
+                      </div>
+
+                      {limit != null ? (
+                        <>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', fontFamily: 'var(--font-body)' }}>
+                              {used} de {limit} usados
+                            </span>
+                            <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: isAgotada ? '#E74C3C' : 'rgba(255,255,255,0.55)' }}>
+                              {pct}%
+                            </span>
+                          </div>
+                          <div style={{ height: 5, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                            <div style={{
+                              height: '100%',
+                              width: `${pct}%`,
+                              borderRadius: 99,
+                              background: isAgotada
+                                ? '#E74C3C'
+                                : pct >= 80
+                                  ? '#E8924A'
+                                  : isBogo ? '#6B8F72' : '#D4A843',
+                              transition: 'width 0.4s ease',
+                            }} />
+                          </div>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', fontFamily: 'var(--font-body)' }}>
+                          {used} usos · Sin límite de cupo
+                        </span>
+                      )}
+                    </div>
+
+                    {/* right: remaining badge */}
+                    <div style={{ textAlign: 'center', flexShrink: 0 }}>
+                      {limit != null ? (
+                        <>
+                          <div style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: 22, fontWeight: 700,
+                            color: isAgotada ? '#E74C3C' : remaining <= 3 ? '#E8924A' : 'rgba(255,255,255,0.85)',
+                            lineHeight: 1,
+                          }}>
+                            {remaining}
+                          </div>
+                          <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.35)', fontFamily: 'var(--font-body)', marginTop: 2 }}>
+                            disponibles
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-body)' }}>∞</div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={styles.dashFila3}>
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
                 <div className={styles.cardTitle}>Métodos de pago</div>
-                <div className={styles.cardSub}>Ventas del rango seleccionado</div>
+                <div className={styles.cardSub}>Cómo pagaron en el rango seleccionado</div>
               </div>
             </div>
-            <div className={styles.miniList}>
-              {[
-                ['Efectivo', kpis.paymentMethods.cashMxn],
-                ['Tarjeta', kpis.paymentMethods.cardMxn],
-                ['Transferencia', kpis.paymentMethods.transferMxn],
-                ['Mercado Pago', kpis.paymentMethods.mercadoPagoMxn],
-                ['Otro', kpis.paymentMethods.otherMxn],
-              ].map(([label, amount]) => (
-                <div key={label} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>{label.charAt(0)}</div>
-                  <div>
-                    <div className={styles.miniName}>{label}</div>
-                    <div className={styles.miniSub}>{formatMoneyMx(amount)}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(amount)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <BarrasProporcion
+              vacio="Sin ventas en este rango."
+              filas={[
+                { id: 'cash', etiqueta: 'Efectivo', monto: kpis.paymentMethods.cashMxn },
+                { id: 'card', etiqueta: 'Tarjeta', monto: kpis.paymentMethods.cardMxn },
+                { id: 'transfer', etiqueta: 'Transferencia', monto: kpis.paymentMethods.transferMxn },
+                { id: 'mp', etiqueta: 'Mercado Pago', monto: kpis.paymentMethods.mercadoPagoMxn },
+                { id: 'other', etiqueta: 'Otro', monto: kpis.paymentMethods.otherMxn },
+              ]}
+            />
           </div>
 
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <div className={styles.cardTitle}>Categorías</div>
-                <div className={styles.cardSub}>Gastos y productos del rango</div>
+                <div className={styles.cardTitle}>Lo más vendido</div>
+                <div className={styles.cardSub}>Productos por categoría, en el rango seleccionado</div>
               </div>
             </div>
+            <BarrasProporcion
+              color="#86efac"
+              vacio="No se vendieron productos en este rango."
+              filas={categories.productCategories.map((item) => ({
+                id: item.category,
+                etiqueta: item.category,
+                monto: item.totalMxn,
+                detalle: `${item.itemsSold} pieza${item.itemsSold !== 1 ? 's' : ''}`,
+              }))}
+            />
+          </div>
+
+          <div className={styles.card}>
+            <div className={styles.cardHeader}>
+              <div>
+                <div className={styles.cardTitle}>¿En qué se gastó?</div>
+                <div className={styles.cardSub}>Gastos por categoría, en el rango seleccionado</div>
+              </div>
+            </div>
+            <BarrasProporcion
+              color="#fca5a5"
+              vacio="Sin gastos en este rango."
+              filas={categories.expenseCategories.map((item) => ({
+                id: item.category,
+                etiqueta: item.category,
+                monto: item.totalMxn,
+                detalle: `${item.count} gasto${item.count !== 1 ? 's' : ''}`,
+              }))}
+            />
+            <div style={{ marginTop: 18, marginBottom: 8, fontSize: 11, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)' }}>
+              Gastos de hoy
+            </div>
             <div className={styles.miniList}>
-              {categories.expenseCategories.length > 0 ? categories.expenseCategories.map((item) => (
-                <div key={`expense-${item.category}`} className={styles.miniItem}>
+              {(recentExpenses ?? []).length > 0 ? recentExpenses.map((expense) => (
+                <div key={expense.id ?? expense.description} className={styles.miniItem}>
                   <div className={styles.miniAvatar}>🧾</div>
                   <div>
-                    <div className={styles.miniName}>{item.category}</div>
-                    <div className={styles.miniSub}>{item.count} gasto{item.count !== 1 ? 's' : ''}</div>
+                    <div className={styles.miniName}>{expense.description || expense.category}</div>
+                    <div className={styles.miniSub}>{expense.category} · {paymentMethodLabel(expense.paymentMethod)} · {formatDateTimeMx(expense.createdAt)}</div>
                   </div>
                   <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(item.totalMxn)}</div>
+                    <div className={styles.miniVal}>{formatMoneyMx(expense.amountMxn)}</div>
                   </div>
                 </div>
               )) : (
-                <div style={{ color: 'rgba(255,255,255,0.35)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                  Sin categorías de gastos.
+                <div style={{ padding: '8px 0', color: 'rgba(255,255,255,0.4)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                  Hoy no se ha registrado ningún gasto.
                 </div>
               )}
-              {categories.productCategories.length > 0 && (
-                <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.45)' }}>
-                  Productos
-                </div>
-              )}
-              {categories.productCategories.map((item) => (
-                <div key={`product-${item.category}`} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>🛍️</div>
-                  <div>
-                    <div className={styles.miniName}>{item.category}</div>
-                    <div className={styles.miniSub}>{item.itemsSold} vendido{item.itemsSold !== 1 ? 's' : ''}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(item.totalMxn)}</div>
-                  </div>
-                </div>
-              ))}
             </div>
+            <VerMas onClick={() => showSection('gastos')} />
           </div>
         </div>
 
-        <div className={styles.fullGrid}>
+        <div className={styles.dashFila2}>
           <div className={styles.card}>
             <div className={styles.cardHeader}>
               <div className={styles.cardTitle}>Ventas recientes</div>
@@ -640,32 +794,6 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
               )}
             </div>
           </div>
-
-          <div className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div className={styles.cardTitle}>Gastos recientes</div>
-            </div>
-            <div className={styles.miniList}>
-              {(recentExpenses ?? []).length > 0 ? recentExpenses.map((expense) => (
-                <div key={expense.id ?? expense.description} className={styles.miniItem}>
-                  <div className={styles.miniAvatar}>🧾</div>
-                  <div>
-                    <div className={styles.miniName}>{expense.description || expense.category}</div>
-                    <div className={styles.miniSub}>{expense.category} · {paymentMethodLabel(expense.paymentMethod)} · {formatDateTimeMx(expense.createdAt)}</div>
-                  </div>
-                  <div className={styles.miniRight}>
-                    <div className={styles.miniVal}>{formatMoneyMx(expense.amountMxn)}</div>
-                    <Tag color="red">Activo</Tag>
-                  </div>
-                </div>
-              )) : (
-                <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(255,255,255,0.3)', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                  Sin gastos recientes.
-                </div>
-              )}
-            </div>
-            <VerMas onClick={() => showSection('gastos')} />
-          </div>
         </div>
       </>
     )
@@ -705,8 +833,7 @@ export default function DashboardSection({ rangoDash, setRangoDash, showSection,
           <div style={{
             fontFamily:   'var(--font-display)',
             fontSize:     28,
-            fontStyle:    'italic',
-            fontWeight:   400,
+            fontWeight: 600,
             color:        '#fff',
             lineHeight:   1.1,
             marginBottom: 4,

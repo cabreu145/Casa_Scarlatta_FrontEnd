@@ -167,7 +167,8 @@ function normalizeFooterConfig(footer = {}) {
   if (footer.links) {
     resolved.links = {
       ...(defaults.links ?? {}),
-      ...footer.links,
+      ...(Array.isArray(footer.links.studio) && footer.links.studio.length > 0 ? { studio: footer.links.studio } : {}),
+      ...(Array.isArray(footer.links.visit) && footer.links.visit.length > 0 ? { visit: footer.links.visit } : {}),
     }
   }
   if (footer.social) {
@@ -275,9 +276,14 @@ export function getFooterConfig(siteConfig = {}) {
 }
 
 export function mapBackendSiteConfigurationToFrontend(item = {}) {
+  // Páginas extra (inicio, nosotros, contacto, terminos…) se conservan tal cual.
+  const extraPages = Object.fromEntries(
+    Object.entries(item?.pages ?? {}).filter(([key, value]) => !['suet', 'flow', 'yoga'].includes(key) && value !== undefined)
+  )
   const normalized = {
     ...normalizeLegacyTopLevelFields(item),
     pages: {
+      ...extraPages,
       suet: normalizePageConfig(item?.pages?.suet ?? {}, createDefaultSuetConfig()),
       flow: normalizePageConfig(item?.pages?.flow ?? {}, createDefaultFlowConfig()),
       yoga: normalizePageConfig(item?.pages?.yoga ?? {}, createDefaultYogaConfig()),
@@ -306,6 +312,33 @@ function normalizePayloadValue(value, key = '') {
   return value
 }
 
+// El servidor guarda los carruseles como { type: 'image'|'video'|'youtube', src, youtubeId }.
+function heroSlideToPayload(slide = {}) {
+  if (typeof slide === 'string') return { type: isVideoMediaUrl(slide) ? 'video' : 'image', src: slide }
+  const tipo = String(slide.tipo ?? slide.type ?? 'imagen').toLowerCase()
+  if (tipo === 'youtube' || (tipo === 'video' && (slide.videoId || slide.youtubeId))) {
+    return { type: 'youtube', youtubeId: String(slide.videoId ?? slide.youtubeId ?? '').trim(), src: '' }
+  }
+  const src = slide.url ?? slide.src ?? slide.secureUrl ?? ''
+  if (tipo === 'videolocal' || tipo === 'video') return { type: 'video', src }
+  return { type: 'image', src }
+}
+
+function nosotrosItemToPayload(item) {
+  const src = typeof item === 'string' ? item : (item?.src ?? item?.url ?? item?.secureUrl ?? '')
+  return { type: isVideoMediaUrl(src) ? 'video' : 'image', src }
+}
+
 export function toSiteConfigurationPayload(config = {}) {
-  return normalizePayloadValue(config)
+  const payload = { ...config }
+  if (Array.isArray(payload.carouselHero)) payload.carouselHero = payload.carouselHero.map(heroSlideToPayload).filter((item) => item.src || item.youtubeId)
+  if (Array.isArray(payload.carouselNosotros)) {
+    payload.carouselNosotros = payload.carouselNosotros.map(nosotrosItemToPayload).filter((item) => item.src)
+  }
+  // Fotos sueltas: rutas del propio servidor viajan relativas (/media/…), como las guarda el backend.
+  const imagenesSueltas = ['imagenBannerClases', 'imagenStryde', 'imagenSlow', 'imagenCoachesBanner']
+  imagenesSueltas.forEach((key) => {
+    if (typeof payload[key] === 'string') payload[key] = toBackendMediaValue(payload[key])
+  })
+  return normalizePayloadValue(payload)
 }

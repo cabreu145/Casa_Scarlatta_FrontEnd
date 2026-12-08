@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import ClassTypeFilter from '@/features/clases/ClassTypeFilter'
 import EquipmentReservationPanel from '@/features/reservas/EquipmentReservationPanel'
 import SeatSelector from '@/features/clases/SeatSelector'
+import SeatMapViewer from '@/features/clases/SeatMapViewer'
 import { useClasesStore }          from '@/stores/clasesStore'
 import { useCoachesStore }         from '@/stores/coachesStore'
 import { useReservasStore }        from '@/stores/reservasStore'
@@ -12,11 +13,12 @@ import { useConfiguracionStore } from '@/stores/configuracionStore'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
 import { useAuth } from '@/context/AuthContext'
 import { getPublicClassesByDate, getPublicAvailability, getReservationOccurrenceDate } from '@/services/classService'
-import { clearOccurrencesInflightCache, getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
+import { getOccurrencesForDateRangeApi } from '@/services/occurrencesApiService'
 import { cancelarReserva as cancelarReservaService } from '@/services/reservasService'
 import { ROUTES } from '@/constants/routes'
 import { getWeekDays, isSameDay, formatHour, DAYS_ABBR, MONTHS_ES } from '@/utils/formatters'
 import { getClassTimeToken } from '@/utils/classSchedule'
+import { resolveCoachId, resolveCoachNombre } from '@/utils/resolveClassCoach'
 import { normalizeDiscipline } from '@/utils/discipline'
 import CoachAvatar from '@/components/common/CoachAvatar'
 import { useMyFinancialStateQuery, usePublicCoachesQuery } from '@/hooks/useApiQueries'
@@ -51,10 +53,20 @@ export default function Clases() {
   const queryClient = useQueryClient()
   const [selectedDate, setSelectedDate]   = useState(new Date())
   const [weekOffset, setWeekOffset] = useState(0)
-  const [filter, setFilter] = useState('')
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState(() => {
+    const tipo = searchParams.get('tipo') ?? ''
+    if (!tipo) return ''
+    return tipo.toLowerCase().includes('slow') ? 'Slow' : 'Stryde X'
+  })
   const [selectedClass, setSelectedClass] = useState(null)
+  const [viewMapClass, setViewMapClass] = useState(null) // { cls, occurrenceId, fecha }
+  const isAdminOrCoach = usuario?.rol === 'admin' || usuario?.rol === 'coach'
+  const isAdmin = usuario?.rol === 'admin'
   const [viewMode, setViewMode] = useState('day') // 'day' | 'week'
   const [occurrencesByClass, setOccurrencesByClass] = useState({})
+  const [isLoadingClasses, setIsLoadingClasses] = useState(true)
+  const [isLoadingOccurrences, setIsLoadingOccurrences] = useState(true)
   const useApiClasses = import.meta.env.VITE_USE_API_CLASSES === 'true'
   const useApiReservations = import.meta.env.VITE_USE_API_RESERVATIONS === 'true'
   const useApiAuth = import.meta.env.VITE_USE_API_AUTH === 'true'
@@ -82,28 +94,42 @@ export default function Clases() {
     from: `${days[0].getFullYear()}-${String(days[0].getMonth() + 1).padStart(2, '0')}-${String(days[0].getDate()).padStart(2, '0')}`,
     to: `${days[days.length - 1].getFullYear()}-${String(days[days.length - 1].getMonth() + 1).padStart(2, '0')}-${String(days[days.length - 1].getDate()).padStart(2, '0')}`,
   }), [days])
+  const selectedDateRange = useMemo(() => {
+    const isoDate = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`
+    return { from: isoDate, to: isoDate }
+  }, [selectedDate])
+  const occurrenceRange = viewMode === 'week' ? selectedRange : selectedDateRange
+  const visibleClassIds = useMemo(() => allClasses
+    .filter((cls) => {
+      if (!filter) return true
+      const discipline = normalizeDiscipline(cls.discipline ?? cls.tipo, cls.nombre ?? cls.name)
+      return filter === 'Slow' ? discipline === 'slow' : discipline === 'stryde'
+    })
+    .map((cls) => cls.id), [allClasses, filter])
 
   const refreshVisibleOccurrences = useCallback(async () => {
-    if (!useApiClasses || !allClasses.length) return
-    const data = await getOccurrencesForDateRangeApi(allClasses.map((c) => c.id), selectedRange)
+    if (!useApiClasses || !visibleClassIds.length) return
+    const data = await getOccurrencesForDateRangeApi(visibleClassIds, { ...occurrenceRange, status: 'programada' })
     setOccurrencesByClass(data ?? {})
-  }, [allClasses, selectedRange, useApiClasses])
+  }, [occurrenceRange, useApiClasses, visibleClassIds])
 
   useEffect(() => {
-    if (!useApiClasses) return
+    if (!useApiClasses) { setIsLoadingClasses(false); setIsLoadingOccurrences(false); return }
     let active = true
-    const fetchClasses = async () => {
+    const fetchClasses = async (isFirst = false) => {
       try {
         await loadClasesFromApi()
       } catch (err) {
         if (active && import.meta.env.DEV) {
           console.error('[Clases] No se pudo cargar clases API, fallback cache/store', err)
         }
+      } finally {
+        if (active && isFirst) setIsLoadingClasses(false)
       }
     }
-    fetchClasses()
+    fetchClasses(true)
     const intervalId = window.setInterval(() => {
-      fetchClasses().catch(() => {})
+      fetchClasses(false).catch(() => {})
     }, 35_000)
     return () => {
       active = false
@@ -112,20 +138,27 @@ export default function Clases() {
   }, [loadClasesFromApi, useApiClasses])
 
   useEffect(() => {
-    if (!useApiClasses || !allClasses.length) {
+    if (!useApiClasses || !visibleClassIds.length) {
       setOccurrencesByClass({})
+      setIsLoadingOccurrences(false)
       return
     }
+    setIsLoadingOccurrences(true)
     let active = true
+    let isFirst = true
     let controller = new AbortController()
     const fetchOccurrences = async () => {
       controller.abort()
       controller = new AbortController()
       try {
-        const data = await getOccurrencesForDateRangeApi(allClasses.map((c) => c.id), { ...selectedRange, signal: controller.signal })
-        if (active) setOccurrencesByClass(data)
+        const data = await getOccurrencesForDateRangeApi(visibleClassIds, { ...occurrenceRange, status: 'programada', signal: controller.signal })
+        if (active) {
+          setOccurrencesByClass(data)
+          if (isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
+        }
       } catch (err) {
         if (err?.name === 'AbortError') return
+        if (active && isFirst) { isFirst = false; setIsLoadingOccurrences(false) }
       }
     }
 
@@ -134,9 +167,8 @@ export default function Clases() {
     return () => {
       active = false
       controller.abort()
-      clearOccurrencesInflightCache()
     }
-  }, [allClasses, selectedRange, useApiClasses])
+  }, [occurrenceRange, useApiClasses, visibleClassIds])
 
   // Classes for the selected day, filtered by discipline.
   // Uses slow-based detection: anything that doesn't contain 'slow' is Stryde.
@@ -161,35 +193,46 @@ export default function Clases() {
           cupoMax: occ.cupoMax ?? cls.cupoMax,
           cupoActual: occ.cupoActual ?? cls.cupoActual,
           estado: occ.estado ?? cls.estado,
-          coachId: occ.coachId ?? cls.coachId,
-          coachNombre: cls.coachNombre,
+          coachId: resolveCoachId(occ, cls),
+          coachNombre: resolveCoachNombre(occ, cls),
+          // Occurrence coach can differ from template coach. Resolve avatar from
+          // effective coach ID before retaining any template-level image.
+          coachAvatarUrl:
+            coachFotoById[String(resolveCoachId(occ, cls) ?? '')]
+            ?? occ.coachAvatarUrl
+            ?? cls.coachAvatarUrl
+            ?? null,
           nombre: occ.claseNombre ?? cls.nombre,
         })
       }
     }
     return sessions
-  }, [allClasses, occurrencesByClass, useApiClasses])
+  }, [allClasses, coachFotoById, occurrencesByClass, useApiClasses])
 
   const dayHasClasses = useMemo(() =>
     days.map((d) => {
       const forDay = useApiClasses
         ? occurrenceSessions.filter((c) => c.fecha === `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
         : getPublicClassesByDate(allClasses, d)
+      if (useApiClasses && viewMode === 'day' && !isSameDay(d, selectedDate)) return false
       return filter
         ? forDay.some((c) => isSlow(filter) ? resolveDiscipline(c.discipline ?? c.tipo) === 'slow' : resolveDiscipline(c.discipline ?? c.tipo) === 'stryde')
         : forDay.length > 0
     }),
-    [days, allClasses, filter, occurrenceSessions, useApiClasses]
+    [days, allClasses, filter, occurrenceSessions, selectedDate, useApiClasses, viewMode]
   )
+
+  const byTimeAsc = (a, b) => (getClassTimeToken(a) ?? '99:99').localeCompare(getClassTimeToken(b) ?? '99:99')
 
   const dayClasses = useMemo(() => {
     const selectedIso = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`
     const forDay = useApiClasses
       ? occurrenceSessions.filter((c) => c.fecha === selectedIso)
       : getPublicClassesByDate(allClasses, selectedDate)
+    const sorted = forDay.slice().sort(byTimeAsc)
     return filter
-      ? forDay.filter((c) => isSlow(filter) ? resolveDiscipline(c.discipline ?? c.tipo) === 'slow' : resolveDiscipline(c.discipline ?? c.tipo) === 'stryde')
-      : forDay
+      ? sorted.filter((c) => isSlow(filter) ? resolveDiscipline(c.discipline ?? c.tipo) === 'slow' : resolveDiscipline(c.discipline ?? c.tipo) === 'stryde')
+      : sorted
   }, [selectedDate, filter, allClasses, occurrenceSessions, useApiClasses])
 
   // Classes for every day of the current week (used by week view)
@@ -199,9 +242,10 @@ export default function Clases() {
       const forDay = useApiClasses
         ? occurrenceSessions.filter((c) => c.fecha === iso)
         : getPublicClassesByDate(allClasses, date)
+      const sorted = forDay.slice().sort(byTimeAsc)
       return filter
-        ? forDay.filter((c) => isSlow(filter) ? resolveDiscipline(c.discipline ?? c.tipo) === 'slow' : resolveDiscipline(c.discipline ?? c.tipo) === 'stryde')
-        : forDay
+        ? sorted.filter((c) => isSlow(filter) ? resolveDiscipline(c.discipline ?? c.tipo) === 'slow' : resolveDiscipline(c.discipline ?? c.tipo) === 'stryde')
+        : sorted
     })
   }, [days, allClasses, occurrenceSessions, filter, useApiClasses])
 
@@ -346,7 +390,23 @@ export default function Clases() {
               </button>
             </div>
           <div className={styles.weekGrid}>
-            {days.map((date, di) => {
+            {(isLoadingClasses || isLoadingOccurrences) ? (
+              <>
+                <span className={styles.weekLoadingLabel} role="status">Cargando clases de la semana...</span>
+                {days.map((date, di) => (
+                  <div key={di} className={styles.weekCol} aria-hidden="true">
+                    <div className={`${styles.weekColHeader} ${isSameDay(date, new Date()) ? styles.weekColHeaderToday : ''}`}>
+                      <span className={styles.weekColAbbr}>{DAYS_ABBR[date.getDay()]}</span>
+                      <span className={styles.weekColNum}>{date.getDate()}</span>
+                    </div>
+                    <div className={styles.weekColBody}>
+                      <div className={styles.weekSkeletonCard} />
+                      <div className={styles.weekSkeletonCard} />
+                    </div>
+                  </div>
+                ))}
+              </>
+            ) : days.map((date, di) => {
               const today = isSameDay(date, new Date())
               const classes = weekClasses[di] ?? []
               return (
@@ -363,8 +423,8 @@ export default function Clases() {
                       const { available, status } = getPublicAvailability(cls)
                       const isFull = status === 'full'
                       const classDiscipline = resolveDiscipline(cls.discipline ?? cls.tipo)
-                      const coachFoto = cls.coachAvatarUrl
-                        ?? coachFotoById[String(cls.coachId ?? cls.coach_id ?? '')]
+                      const coachFoto = coachFotoById[String(cls.coachId ?? cls.coach_id ?? '')]
+                        ?? cls.coachAvatarUrl
                         ?? coachFotoByName[String(cls.coachNombre ?? cls.coach ?? '')]
                         ?? null
                       return (
@@ -402,7 +462,13 @@ export default function Clases() {
 
         {/* ── DAY VIEW ── */}
         {viewMode === 'day' && <div className={styles.classList}>
-          {dayClasses.length === 0 ? (
+          {(isLoadingClasses || isLoadingOccurrences) ? (
+            <div className={styles.skeletonList}>
+              {[1, 2, 3].map(n => (
+                <div key={n} className={styles.skeletonCard} />
+              ))}
+            </div>
+          ) : dayClasses.length === 0 ? (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon}>📅</span>
               <p>Sin clases este día</p>
@@ -414,8 +480,8 @@ export default function Clases() {
               const isLow   = status === 'low'
               const classDiscipline = resolveDiscipline(cls.discipline ?? cls.tipo, cls.nombre)
               const isMapClass = classDiscipline === 'slow' || classDiscipline === 'stryde'
-              const coachFoto = cls.coachAvatarUrl
-                ?? coachFotoById[String(cls.coachId ?? cls.coach_id ?? '')]
+              const coachFoto = coachFotoById[String(cls.coachId ?? cls.coach_id ?? '')]
+                ?? cls.coachAvatarUrl
                 ?? coachFotoByName[String(cls.coachNombre ?? cls.coach ?? '')]
                 ?? null
               const classTime = getClassTimeToken(cls)
@@ -495,10 +561,21 @@ export default function Clases() {
                       </span>
                     ))}
                     {clasePasada ? (
-                      <span className={styles.cancelarVencido} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', flexShrink: 0, display: 'inline-block' }} />
-                        Clase finalizada
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
+                        <span className={styles.cancelarVencido} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', flexShrink: 0, display: 'inline-block' }} />
+                          Clase finalizada
+                        </span>
+                        {isAdmin && isMapClass && cls.occurrenceId && (
+                          <button
+                            className={styles.reservarBtn}
+                            style={{ fontSize: 11, padding: '6px 12px' }}
+                            onClick={() => setViewMapClass({ cls, occurrenceId: cls.occurrenceId, fecha: selectedDate })}
+                          >
+                            Ver mapa
+                          </button>
+                        )}
+                      </div>
                     ) : miReserva ? (
                       <div className={styles.reservadaWrap}>
                         <span className={styles.reservadaBadge}>CONFIRMADA</span>
@@ -515,7 +592,7 @@ export default function Clases() {
                         ) : (
                           <span className={styles.cancelarVencido}>Sin cancelación disponible</span>
                         )}
-                        {canReserveAnother ? (
+                        {canReserveAnother && !isAdmin ? (
                           <button
                             className={styles.reservarBtn}
                             onClick={() => setSelectedClass(cls)}
@@ -530,19 +607,30 @@ export default function Clases() {
                         ) : null}
                       </div>
                     ) : (
+                      !isAdmin && (
+                        <button
+                          className={styles.reservarBtn}
+                          onClick={() => {
+                            if (isFull) return
+                            if (!isAuthenticated) {
+                              navigate(ROUTES.login, { state: { selectedClass: cls } })
+                              return
+                            }
+                            setSelectedClass(cls)
+                          }}
+                          disabled={isFull}
+                        >
+                          RESERVAR
+                        </button>
+                      )
+                    )}
+                    {isAdmin && isMapClass && cls.occurrenceId && !clasePasada && (
                       <button
                         className={styles.reservarBtn}
-                        onClick={() => {
-                          if (isFull) return
-                          if (!isAuthenticated) {
-                            navigate(ROUTES.login, { state: { selectedClass: cls } })
-                            return
-                          }
-                          setSelectedClass(cls)
-                        }}
-                        disabled={isFull}
+                        style={{ fontSize: 11, padding: '6px 12px', marginTop: 4 }}
+                        onClick={() => setViewMapClass({ cls, occurrenceId: cls.occurrenceId, fecha: selectedDate })}
                       >
-                        RESERVAR
+                        Ver mapa
                       </button>
                     )}
                   </div>
@@ -555,6 +643,15 @@ export default function Clases() {
       </div>
 
       
+      {viewMapClass && (
+        <SeatMapViewer
+          cls={viewMapClass.cls}
+          occurrenceId={viewMapClass.occurrenceId}
+          fecha={viewMapClass.fecha}
+          onClose={() => setViewMapClass(null)}
+        />
+      )}
+
       {selectedClass && (
         useApiReservations && selectedClass.occurrenceId ? (
           <EquipmentReservationPanel
@@ -563,7 +660,7 @@ export default function Clases() {
             userId={usuario?.id}
             hasExistingReservationInOccurrence={selectedClassExistingReservations.length > 0}
             limitErrorMessage={getOneSpotPerOccurrenceMessage()}
-            coachAvatarUrl={selectedClass.coachAvatarUrl ?? coachFotoById[String(selectedClass.coachId ?? selectedClass.coach_id ?? '')] ?? coachFotoByName[String(selectedClass.coachNombre ?? selectedClass.coach ?? '')] ?? null}
+            coachAvatarUrl={coachFotoById[String(selectedClass.coachId ?? selectedClass.coach_id ?? '')] ?? selectedClass.coachAvatarUrl ?? coachFotoByName[String(selectedClass.coachNombre ?? selectedClass.coach ?? '')] ?? null}
             onReservationCreated={async () => {
               await Promise.allSettled([
                 loadClasesFromApi?.(),
@@ -582,7 +679,7 @@ export default function Clases() {
           <SeatSelector
             cls={{
               ...selectedClass,
-              coachAvatarUrl: selectedClass.coachAvatarUrl ?? coachFotoById[String(selectedClass.coachId ?? selectedClass.coach_id ?? '')] ?? coachFotoByName[String(selectedClass.coachNombre ?? selectedClass.coach ?? '')] ?? null,
+              coachAvatarUrl: coachFotoById[String(selectedClass.coachId ?? selectedClass.coach_id ?? '')] ?? selectedClass.coachAvatarUrl ?? coachFotoByName[String(selectedClass.coachNombre ?? selectedClass.coach ?? '')] ?? null,
             }}
             onClose={() => setSelectedClass(null)}
             fecha={selectedDate}

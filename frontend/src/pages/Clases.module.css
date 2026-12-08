@@ -1,7 +1,7 @@
 /* ── Page shell ─────────────────────────────────────────────────────────────── */
 .main {
   background: linear-gradient(to bottom, #FAF5F2, #F5EDE8 60%, #EFE3DC);
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ── Hero — unchanged ────────────────────────────────────────────────────────── */
@@ -108,6 +108,15 @@
   padding-bottom: 12px;
 }
 
+.weekLoadingLabel {
+  grid-column: 1 / -1;
+  font-family: var(--font-body);
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 4px 0;
+}
+
 .weekCol {
   min-width: 120px;
   display: flex;
@@ -154,6 +163,14 @@
   flex-direction: column;
   gap: 6px;
   flex: 1;
+}
+
+.weekSkeletonCard {
+  height: 96px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #ede5df 25%, #f5ede8 50%, #ede5df 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
 }
 
 .weekEmpty {
@@ -680,6 +697,27 @@
   opacity: 0.7;
 }
 
+/* ── Skeleton loading ────────────────────────────────────────────────────────── */
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.skeletonCard {
+  height: 90px;
+  border-radius: 16px;
+  background: linear-gradient(90deg, #ede5df 25%, #f5ede8 50%, #ede5df 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonShimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 /* ── Empty state ─────────────────────────────────────────────────────────────── */
 .emptyState {
   display: flex;
@@ -698,7 +736,51 @@
 }
 
 /* ── Mobile ──────────────────────────────────────────────────────────────────── */
-@media (max-width: 600px) {
+@media (max-width: 640px) {
+  .filterWrap {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    padding: 16px 16px 0;
+    gap: 8px;
+  }
+
+  .weekViewBtn {
+    height: 46px;
+    padding: 0 12px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 375px) {
+  .filterWrap {
+    padding: 14px 12px 0;
+    gap: 6px;
+  }
+
+  .weekViewBtn {
+    height: 42px;
+    padding: 0 10px;
+    font-size: 10px;
+  }
+
+  .bookingWrap {
+    padding: 16px 12px 60px;
+  }
+
+  .heroTitle {
+    letter-spacing: 0.15em;
+    font-size: clamp(20px, 5.5vw, 26px);
+  }
+
+  .dayBtn {
+    min-width: 38px;
+  }
+
+  .dayNum { font-size: 15px; }
+}
+
+@media (max-width: 640px) {
   .bookingWrap {
     padding: 20px 16px 60px;
   }
