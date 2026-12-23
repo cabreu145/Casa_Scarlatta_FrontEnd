@@ -255,8 +255,8 @@ export const ENDPOINTS = {
     withQuery('/finanzas/categorias', { from, to }),
   finanzasStockBajo: ({ threshold } = {}) =>
     withQuery('/finanzas/stock-bajo', { threshold }),
-  finanzasVentasRecientes: ({ limit } = {}) =>
-    withQuery('/finanzas/ventas-recientes', { limit }),
+  finanzasVentasRecientes: ({ limit, from, to } = {}) =>
+    withQuery('/finanzas/ventas-recientes', { limit, from, to }),
   finanzasExportar: ({ from, to, type } = {}) =>
     withQuery('/finanzas/exportar', { from, to, type }),
 

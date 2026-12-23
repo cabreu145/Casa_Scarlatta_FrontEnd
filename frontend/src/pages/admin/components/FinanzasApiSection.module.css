@@ -10,3 +10,42 @@
 @media (max-width: 1100px) {
   .filaResumen { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ── Tarjetas KPI que llevan a su sección ── */
+.kpiBoton {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-height: 44px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.kpiBoton:hover {
+  transform: translateY(-2px);
+  border-color: rgba(232, 164, 173, 0.45) !important;
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.6);
+}
+.kpiBoton:focus-visible {
+  outline: 2px solid #E8A4AD;
+  outline-offset: 2px;
+}
+.kpiAccion {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #E8A4AD;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+.kpiBoton:hover .kpiAccion,
+.kpiBoton:focus-visible .kpiAccion { opacity: 1; }
+
+/* Sección a la que llevan las tarjetas: deja aire bajo el encabezado fijo */
+.seccionDestino { scroll-margin-top: 88px; }
+.seccionDestino:focus { outline: none; }
+.seccionDestino:focus-visible { outline: 2px solid #E8A4AD; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kpiBoton { transition: none; }
+  .kpiBoton:hover { transform: none; }
+}

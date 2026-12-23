@@ -90,6 +90,39 @@
   color: rgba(245, 237, 232, 0.72);
 }
 
+.legal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* Crédito de quien desarrolló el sitio: discreto, en el mismo tono del pie. */
+.credito {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: rgba(245, 237, 232, 0.72);
+}
+
+.credito img {
+  width: auto;
+  height: 22px;
+  opacity: 0.75;
+  transition: opacity var(--duration-fast);
+}
+
+.creditoEnlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.creditoEnlace:hover img,
+.creditoEnlace:focus-visible img {
+  opacity: 1;
+}
+
 .social {
   display: flex;
   gap: var(--space-md);
@@ -135,5 +168,9 @@
     flex-direction: column;
     gap: var(--space-md);
     text-align: center;
+  }
+
+  .legal {
+    align-items: center;
   }
 }

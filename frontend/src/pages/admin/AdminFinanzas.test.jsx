@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const apiState = {
@@ -71,6 +71,13 @@ const apiState = {
       expenseCategories: [{ category: 'insumos', totalMxn: 500, count: 2 }],
       productCategories: [{ category: 'Bebidas', totalMxn: 1200, itemsSold: 10 }],
     },
+    isLoading: false,
+    error: null,
+  },
+  rangeSales: {
+    data: [
+      { id: 7, folio: 'POS-000007', customerName: 'Cliente del Rango', paymentMethod: 'card', totalMxn: 900, createdAt: '2026-06-09T18:00:00Z' },
+    ],
     isLoading: false,
     error: null,
   },
@@ -202,12 +209,18 @@ const createExpenseMutation = { mutateAsync: vi.fn().mockResolvedValue({}) }
 const deleteExpenseMutation = { mutateAsync: vi.fn().mockResolvedValue({}) }
 const executeCashClosingMutation = { mutateAsync: vi.fn().mockResolvedValue({}) }
 
+const rangeSalesParams = []
+
 vi.mock('@/hooks/useApiQueries', () => ({
   useFinanceKpisQuery: () => apiState.kpis,
   useFinanceDaySummaryQuery: () => apiState.day,
   useFinanceHistoricalQuery: () => apiState.historical,
   useFinanceCategoriesQuery: () => apiState.categories,
-  useFinanceRecentSalesQuery: () => apiState.recentSales,
+  useFinanceRecentSalesQuery: (params = {}) => {
+    if (!params.from) return apiState.recentSales
+    rangeSalesParams.push(params)
+    return apiState.rangeSales
+  },
   useTodayCashClosingQuery: () => apiState.todayClosing,
   useCashClosingsQuery: () => apiState.cashClosings,
   useExpensesQuery: () => apiState.expenses,
@@ -303,6 +316,60 @@ describe('AdminFinanzas API mode', () => {
     })
 
     mathSpy.mockRestore()
+  })
+
+  test('las tarjetas Ingresos y Gastos llevan a su sección; las demás no son botones', async () => {
+    const scrollSpy = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollSpy
+
+    render(<FinanzasSection inPanel />)
+
+    const ingresos = screen.getByRole('button', { name: /^Ingresos —/ })
+    fireEvent.click(ingresos)
+    await waitFor(() => expect(scrollSpy).toHaveBeenCalled())
+    expect(scrollSpy.mock.instances.at(-1)).toHaveAttribute('aria-label', 'Transacciones')
+    expect(screen.getByRole('button', { name: /Filtro: ingresos/ })).toBeInTheDocument()
+    expect(ingresos).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Gastos/ }))
+    await waitFor(() => expect(scrollSpy.mock.instances.at(-1)).toHaveAttribute('aria-label', 'Gastos'))
+
+    expect(screen.getByText('Utilidad neta').closest('button')).toBeNull()
+    expect(screen.getByText('Ticket promedio').closest('button')).toBeNull()
+
+    Element.prototype.scrollIntoView = original
+  })
+
+  test('Transacciones muestra las ventas del rango elegido, no solo las recientes', () => {
+    rangeSalesParams.length = 0
+    render(<FinanzasSection inPanel />)
+
+    expect(rangeSalesParams.at(-1)).toMatchObject({
+      from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      limit: 500,
+      enabled: true,
+    })
+    const tabla = screen.getByLabelText('Transacciones')
+    expect(within(tabla).getByText('Cliente del Rango')).toBeInTheDocument()
+    // «Cliente Demo» solo viene de las ventas recientes (panel aparte), no del rango.
+    expect(within(tabla).queryByText('Cliente Demo')).not.toBeInTheDocument()
+  })
+
+  test('Gastos avisa cuando el rango tiene más registros de los que se muestran', () => {
+    const { unmount } = render(<FinanzasSection inPanel />)
+    expect(screen.queryByText(/gastos más recientes de/)).not.toBeInTheDocument()
+    unmount()
+
+    const totalOriginal = apiState.expenses.data.total
+    apiState.expenses.data.total = 130
+    try {
+      render(<FinanzasSection inPanel />)
+      expect(within(screen.getByLabelText('Gastos')).getByText(/gastos más recientes de 130/)).toBeInTheDocument()
+    } finally {
+      apiState.expenses.data.total = totalOriginal
+    }
   })
 
   test('fallback legacy sigue visible cuando API mode off', async () => {
