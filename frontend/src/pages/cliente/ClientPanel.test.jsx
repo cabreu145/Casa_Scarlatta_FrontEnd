@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildWeek } from '@/utils/formatters'
 
 const mockUsuario = {
@@ -240,6 +240,11 @@ function renderPanel(initialEntry = '/cliente/dashboard') {
 }
 
 describe('ClientPanel payments section', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
   beforeEach(() => {
     testQueryClient.clear()
     vi.stubEnv('VITE_USE_API_AUTH', 'true')
@@ -375,7 +380,9 @@ describe('ClientPanel payments section', () => {
     consoleErrorSpy.mockRestore()
   })
 
-  test.skip('reservar clase refresca Reservar Clase sin cambiar de sección', async () => {
+  test('reservar clase refresca Reservar Clase sin cambiar de sección', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 21, 9))
     const visibleWeek = buildWeek(0)
     mockClases.splice(0, mockClases.length, {
       id: 3,
@@ -397,6 +404,7 @@ describe('ClientPanel payments section', () => {
       fecha: visibleWeek[0]?.isoDate,
       discipline: 'stryde',
       spotLabel: '01',
+      userId: 1,
     })
 
     mockGetOccurrencesForDateRangeApi.mockResolvedValue({
@@ -436,6 +444,8 @@ describe('ClientPanel payments section', () => {
   })
 
   test('oculta Reservar otro en Reservar Clase si membresía limita un lugar por clase', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 21, 9))
     const visibleWeek = buildWeek(0)
     mockClases.splice(0, mockClases.length, {
       id: 3,

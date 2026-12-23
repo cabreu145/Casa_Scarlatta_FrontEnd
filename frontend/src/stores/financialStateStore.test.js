@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const getMyFinancialStateApiMock = vi.fn()
 let authState = {
@@ -17,7 +17,10 @@ vi.mock('@/services/financialStateApiService', () => ({
 }))
 
 describe('financialStateStore', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   beforeEach(async () => {
+    vi.stubEnv('VITE_USE_API_AUTH', 'true')
     authState = { token: null, usuario: null }
     getMyFinancialStateApiMock.mockReset()
     const { useFinancialStateStore } = await import('./financialStateStore')

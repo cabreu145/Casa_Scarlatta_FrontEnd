@@ -152,6 +152,7 @@ describe('Clases public avatar regression', () => {
   beforeEach(() => {
     queryClient.clear()
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    vi.stubEnv('VITE_USE_API_AUTH', 'true')
     vi.stubEnv('VITE_USE_API_CLASSES', 'true')
     vi.stubEnv('VITE_USE_API_RESERVATIONS', 'true')
     authState = { isAuthenticated: false, usuario: null }
@@ -246,7 +247,7 @@ describe('Clases public avatar regression', () => {
   test('map class con reserva existente muestra Reservar otro y abre panel con occurrence real', async () => {
     authState = {
       isAuthenticated: true,
-      usuario: { id: 1, nombre: 'Cliente Demo' },
+      usuario: { id: 1, rol: 'cliente', nombre: 'Cliente Demo' },
     }
     financialStateData = {
       activeMembership: {
@@ -286,7 +287,7 @@ describe('Clases public avatar regression', () => {
   test('map class con paquete restringido oculta Reservar otro', async () => {
     authState = {
       isAuthenticated: true,
-      usuario: { id: 1, nombre: 'Cliente Demo' },
+      usuario: { id: 1, rol: 'cliente', nombre: 'Cliente Demo' },
     }
     financialStateData = {
       activeMembership: {
