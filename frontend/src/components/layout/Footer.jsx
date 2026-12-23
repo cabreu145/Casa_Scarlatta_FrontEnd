@@ -2,7 +2,11 @@ import { lazy, Suspense, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useEffectiveSiteConfiguration } from '@/hooks/useSiteConfiguration'
 import { getFooterConfig, resolveSiteMediaUrl } from '@/adapters/siteConfigurationAdapter'
+import logoOrbitDev from '@/assets/orbitdev-blanco.webp'
 import styles from './Footer.module.css'
+
+// Página de OrbitDev. Al poner aquí la dirección (https://...), el logo se vuelve enlace.
+const ORBITDEV_URL = ''
 
 const Dithering = lazy(() =>
   import('@paper-design/shaders-react').then((mod) => ({ default: mod.Dithering }))
@@ -61,6 +65,10 @@ export default function Footer() {
   const footer = useMemo(() => getFooterConfig(site.config), [site.config])
   const year = new Date().getFullYear()
   const brandLogo = resolveSiteMediaUrl(footer.brand?.logo)
+
+  const orbitDevLogo = (
+    <img src={logoOrbitDev} alt="OrbitDev" width="554" height="112" loading="lazy" decoding="async" />
+  )
 
   return (
     <footer className={styles.footer}>
@@ -132,9 +140,21 @@ export default function Footer() {
         </div>
 
         <div className={styles.bottom}>
-          <p className={styles.copy}>
-            © {year} Casa Scarlatta Wellness Studio · Todos los derechos reservados
-          </p>
+          <div className={styles.legal}>
+            <p className={styles.copy}>
+              © {year} Casa Scarlatta Wellness Studio · Todos los derechos reservados
+            </p>
+            <p className={styles.credito}>
+              Hecho por
+              {ORBITDEV_URL ? (
+                <a href={ORBITDEV_URL} target="_blank" rel="noopener" className={styles.creditoEnlace}>
+                  {orbitDevLogo}
+                </a>
+              ) : (
+                orbitDevLogo
+              )}
+            </p>
+          </div>
           <div className={styles.social}>
             {footer.social?.instagramUrl && (
               <a
