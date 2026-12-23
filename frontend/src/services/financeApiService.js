@@ -22,10 +22,13 @@ const inFlight = {
 const MAX_LIMIT = 100
 const EXPORT_TYPES = new Set(['summary', 'sales', 'expenses', 'cash_closings'])
 
-function normalizeLimit(value, fallback = 10) {
+// Con rango de fechas el backend acepta hasta 500 ventas (todas las del rango).
+const MAX_LIMIT_RANGE = 500
+
+function normalizeLimit(value, fallback = 10, max = MAX_LIMIT) {
   const parsed = Number(value)
   if (!Number.isInteger(parsed) || parsed < 1) return fallback
-  return Math.min(parsed, MAX_LIMIT)
+  return Math.min(parsed, max)
 }
 
 function dedupe(map, key, factory) {
@@ -98,8 +101,11 @@ export async function getLowStock(params = {}) {
 }
 
 export async function getRecentFinanceSales(params = {}) {
+  const hasRange = Boolean(params.from || params.to)
   const query = {
-    limit: normalizeLimit(params.limit, 10),
+    limit: normalizeLimit(params.limit, 10, hasRange ? MAX_LIMIT_RANGE : MAX_LIMIT),
+    from: params.from || undefined,
+    to: params.to || undefined,
   }
   const key = JSON.stringify(query)
   return dedupe(inFlight.recentSales, key, async () =>

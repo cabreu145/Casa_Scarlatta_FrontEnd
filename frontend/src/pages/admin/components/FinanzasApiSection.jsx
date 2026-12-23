@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as XLSX from 'xlsx'
 import toast from 'react-hot-toast'
@@ -35,6 +35,8 @@ const METODO_ICONS = {
   transfer: '📱',
   other: '🧾',
 }
+
+const LIMITE_VENTAS_RANGO = 500
 
 const DEFAULT_KPIS = {
   sales: { count: 0, subtotalMxn: 0, taxMxn: 0, totalMxn: 0 },
@@ -134,18 +136,25 @@ function Badge({ color = 'green', children }) {
   return <span className={cls}>{children}</span>
 }
 
-function KpiCard({ label, valor, sub, icono, color = 'var(--text-primary)', active = false, onClick }) {
+/**
+ * Tarjeta de indicador. Con `onClick` se vuelve un botón real (foco, Enter/Espacio,
+ * efecto al pasar el mouse y la pista «Ver …»); sin destino es una tarjeta estática.
+ */
+function KpiCard({ label, valor, sub, icono, color = 'var(--text-primary)', active = false, onClick, accion }) {
+  const Tag = onClick ? 'button' : 'div'
   return (
-    <div
-      onClick={onClick}
+    <Tag
+      {...(onClick ? { type: 'button', onClick, 'aria-pressed': active } : {})}
+      className={onClick ? fin.kpiBoton : undefined}
       style={{
         background: 'var(--neutral-card)',
         border: `1px solid ${active ? '#7B1E22' : 'var(--neutral-border)'}`,
         borderRadius: 12,
         padding: '18px 20px',
-        cursor: onClick ? 'pointer' : 'default',
         position: 'relative',
-        transition: 'all 0.2s',
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -157,8 +166,13 @@ function KpiCard({ label, valor, sub, icono, color = 'var(--text-primary)', acti
       <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 1.6vw + 12px, 28px)', color: color || 'var(--text-primary)', lineHeight: 1.1, marginBottom: 8, overflowWrap: 'anywhere' }}>
         {valor}
       </div>
-      <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{sub}</div>
-    </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{sub}</span>
+        {onClick && accion && (
+          <span className={fin.kpiAccion} aria-hidden="true">{accion} →</span>
+        )}
+      </div>
+    </Tag>
   )
 }
 
@@ -289,6 +303,14 @@ export default function FinanzasApiSection({ inPanel = false }) {
     limit: 10,
     enabled: true,
   })
+  // La tabla de Transacciones usa las ventas del rango elegido (POS + pagos en línea, las mismas
+  // fuentes que la tarjeta de Ingresos), no solo las 10 más recientes.
+  const rangeSalesQuery = useFinanceRecentSalesQuery({
+    limit: LIMITE_VENTAS_RANGO,
+    from: dashboardRange.from,
+    to: dashboardRange.to,
+    enabled: true,
+  })
   // G1: la gráfica siempre usa la serie por día, aunque el rango sea de un mes.
   const dailyHistoricalQuery = useFinanceHistoricalQuery({
     from: dashboardRange.from,
@@ -299,7 +321,7 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const todayClosingQuery = useTodayCashClosingQuery({ enabled: true })
   const expensesQuery = useExpensesQuery({
     page: 1,
-    pageSize: 20,
+    pageSize: 100,
     from: dashboardRange.from,
     to: dashboardRange.to,
     status: 'active',
@@ -327,7 +349,11 @@ export default function FinanzasApiSection({ inPanel = false }) {
   const daySummary = dayQuery.data ?? { recentSales: [], recentExpenses: [] }
   const categories = categoriesQuery.data ?? { expenseCategories: [], productCategories: [] }
   const recentSales = recentSalesQuery.data ?? []
+  const rangeSales = useMemo(() => rangeSalesQuery.data ?? [], [rangeSalesQuery.data])
+  const ventasRecortadas = rangeSales.length >= LIMITE_VENTAS_RANGO
   const expensesItems = expensesQuery.data?.items ?? []
+  const totalGastos = expensesQuery.data?.total ?? expensesItems.length
+  const gastosRecortados = totalGastos > expensesItems.length
   const dayExpenses = daySummary.recentExpenses ?? []
   const recentExpenses = dayExpenses.length > 0 ? dayExpenses : expensesItems.slice(0, 5)
   const hasAnyError = Boolean(
@@ -335,12 +361,13 @@ export default function FinanzasApiSection({ inPanel = false }) {
     || todayClosingQuery.error
     || expensesQuery.error
     || recentSalesQuery.error
+    || rangeSalesQuery.error
     || dailyHistoricalQuery.error
   )
 
   const txRows = useMemo(
-    () => buildTransactionRows({ sales: recentSales, expenses: expensesItems.length ? expensesItems : recentExpenses }),
-    [recentSales, expensesItems, recentExpenses]
+    () => buildTransactionRows({ sales: rangeSales, expenses: expensesItems.length ? expensesItems : recentExpenses }),
+    [rangeSales, expensesItems, recentExpenses]
   )
 
   const txSinMetodo = useMemo(() => {
@@ -499,6 +526,28 @@ export default function FinanzasApiSection({ inPanel = false }) {
     }
   }
 
+  const transaccionesRef = useRef(null)
+  const gastosRef = useRef(null)
+
+  // Lleva a la sección (mismo rango de fechas: todo vive en este componente) y le pasa el foco.
+  const irASeccion = (ref) => {
+    requestAnimationFrame(() => {
+      const el = ref.current
+      if (!el) return
+      const sinMovimiento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      el.scrollIntoView?.({ behavior: sinMovimiento ? 'auto' : 'smooth', block: 'start' })
+      el.focus?.({ preventScroll: true })
+    })
+  }
+
+  const verIngresos = () => {
+    setFiltroActivo('ingresos')
+    setTxExpandidas(false)
+    irASeccion(transaccionesRef)
+  }
+
+  const verGastos = () => irASeccion(gastosRef)
+
   const panel = {
     background: 'var(--neutral-card)',
     border: '1px solid var(--neutral-border)',
@@ -556,7 +605,8 @@ export default function FinanzasApiSection({ inPanel = false }) {
             icono="💹"
             color="#22c55e"
             active={filtroActivo === 'ingresos'}
-            onClick={() => setFiltroActivo((current) => (current === 'ingresos' ? null : 'ingresos'))}
+            onClick={verIngresos}
+            accion="Ver ventas"
           />
           <KpiCard
             label="Gastos"
@@ -564,8 +614,8 @@ export default function FinanzasApiSection({ inPanel = false }) {
             sub={`${kpis.expenses.count} registros`}
             icono="📉"
             color="#ef4444"
-            active={filtroActivo === 'gastos'}
-            onClick={() => setFiltroActivo((current) => (current === 'gastos' ? null : 'gastos'))}
+            onClick={verGastos}
+            accion="Ver gastos"
           />
           <KpiCard
             label="Utilidad neta"
@@ -634,13 +684,18 @@ export default function FinanzasApiSection({ inPanel = false }) {
           </div>
         </div>
 
-        <div style={panel}>
+        <div style={panel} ref={transaccionesRef} tabIndex={-1} className={fin.seccionDestino} aria-label="Transacciones">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
             <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, color: 'var(--text-primary)' }}>
               Transacciones
               <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontWeight: 400 }}>
                 ({txFiltered.length} registros)
               </span>
+              {ventasRecortadas && (
+                <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontWeight: 400 }}>
+                  Se muestran las {LIMITE_VENTAS_RANGO} ventas más recientes del rango. Para verlas todas, descarga el CSV de ventas.
+                </span>
+              )}
               {filtroActivo && (
                 <button
                   onClick={() => setFiltroActivo(null)}
@@ -794,10 +849,15 @@ export default function FinanzasApiSection({ inPanel = false }) {
           )}
         </div>
 
-        <div style={panel}>
+        <div style={panel} ref={gastosRef} tabIndex={-1} className={fin.seccionDestino} aria-label="Gastos">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
             <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, color: 'var(--text-primary)' }}>
               Gastos — {getRangeLabel(rango, fechaEspecifica, fechaDesde, fechaHasta)}
+              {gastosRecortados && (
+                <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-body)', fontWeight: 400 }}>
+                  Se muestran los {expensesItems.length} gastos más recientes de {totalGastos}. Para verlos todos, descarga el CSV de gastos.
+                </span>
+              )}
             </div>
             <button
               onClick={() => setModalGasto(true)}

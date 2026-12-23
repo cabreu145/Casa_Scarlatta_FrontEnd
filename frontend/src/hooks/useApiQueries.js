@@ -627,10 +627,10 @@ export function useFinanceLowStockQuery({ threshold = 5, enabled = false } = {})
   })
 }
 
-export function useFinanceRecentSalesQuery({ limit = 10, enabled = false } = {}) {
+export function useFinanceRecentSalesQuery({ limit = 10, from, to, enabled = false } = {}) {
   return useQuery({
-    queryKey: queryKeys.finance.recentSales({ limit }),
-    queryFn: () => getRecentFinanceSales({ limit }),
+    queryKey: queryKeys.finance.recentSales({ limit, from: from || '', to: to || '' }),
+    queryFn: () => getRecentFinanceSales({ limit, from, to }),
     enabled,
     ...shortDefaults,
   })
